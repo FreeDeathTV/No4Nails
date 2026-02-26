@@ -1,0 +1,143 @@
+export const SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS clients (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name TEXT NOT NULL,
+    initials TEXT NOT NULL,
+    phone TEXT,
+    notes TEXT,
+    visit_count INTEGER DEFAULT 0 NOT NULL,
+    preferred_rebooking_interval_weeks INTEGER,
+    portal_enabled BOOLEAN DEFAULT false NOT NULL,
+    login_passcode_hash TEXT,
+    login_token TEXT,
+    last_login_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT now() NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT now() NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS settings (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    opening_time TEXT NOT NULL,
+    closing_time TEXT NOT NULL,
+    working_days TEXT[] NOT NULL,
+    default_buffer INTEGER NOT NULL,
+    note_tags TEXT[],
+    created_at TIMESTAMPTZ DEFAULT now() NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT now() NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS treatments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name TEXT NOT NULL,
+    shorthand TEXT NOT NULL,
+    category TEXT NOT NULL,
+    service_duration_minutes INTEGER NOT NULL,
+    price_default NUMERIC NOT NULL,
+    default_rebooking_interval_weeks INTEGER,
+    colour_ids TEXT[],
+    is_active BOOLEAN DEFAULT true NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT now() NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS colours (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    brand TEXT NOT NULL,
+    code TEXT NOT NULL,
+    name TEXT,
+    type TEXT DEFAULT 'gel' NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT now() NOT NULL,
+    hex_value TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS appointments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    client_id UUID REFERENCES clients(id),
+    treatment_id UUID REFERENCES treatments(id),
+    colour_id UUID REFERENCES colours(id),
+    start_time TIMESTAMPTZ NOT NULL,
+    end_time TIMESTAMPTZ NOT NULL,
+    service_duration_minutes INTEGER,
+    total_duration_minutes INTEGER DEFAULT 0 NOT NULL,
+    total_price NUMERIC DEFAULT 0 NOT NULL,
+    buffer_duration_minutes INTEGER DEFAULT 15 NOT NULL,
+    status TEXT DEFAULT 'scheduled' NOT NULL,
+    booking_status TEXT DEFAULT 'draft' NOT NULL,
+    is_personal BOOLEAN DEFAULT false NOT NULL,
+    personal_title TEXT,
+    stripe_payment_intent_id TEXT,
+    notes TEXT,
+    medical_notes_acknowledged_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT now() NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT now() NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS appointment_treatments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    appointment_id UUID NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+    treatment_id UUID REFERENCES treatments(id),
+    name TEXT NOT NULL,
+    price NUMERIC NOT NULL,
+    duration_minutes INTEGER NOT NULL,
+    status TEXT DEFAULT 'scheduled' NOT NULL,
+    added_at TIMESTAMPTZ DEFAULT now() NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS appointment_notes (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    appointment_id UUID NOT NULL REFERENCES appointments(id),
+    tag TEXT NOT NULL,
+    note TEXT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT now() NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS client_notes (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    client_id UUID REFERENCES clients(id) NOT NULL,
+    appointment_id UUID REFERENCES appointments(id),
+    tag TEXT NOT NULL,
+    note TEXT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT now() NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT now() NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS appointment_colours (
+    appointment_id UUID REFERENCES appointments(id) NOT NULL,
+    colour_id UUID REFERENCES colours(id) NOT NULL,
+    used_as TEXT DEFAULT 'main' NOT NULL,
+    PRIMARY KEY (appointment_id, colour_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS payments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    booking_id UUID REFERENCES appointments(id) NOT NULL,
+    stripe_payment_intent_id TEXT NOT NULL,
+    amount NUMERIC NOT NULL,
+    status TEXT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT now() NOT NULL
+  );
+  
+  CREATE TABLE IF NOT EXISTS db_version (
+    version INTEGER NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT now() NOT NULL
+  );
+
+  -- MIGRATION: Ensure columns exist (Idempotent)
+  DO $$
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='appointments' AND column_name='total_duration_minutes') THEN
+      ALTER TABLE appointments ADD COLUMN total_duration_minutes INTEGER DEFAULT 0 NOT NULL;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='appointments' AND column_name='total_price') THEN
+      ALTER TABLE appointments ADD COLUMN total_price NUMERIC DEFAULT 0 NOT NULL;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='colours' AND column_name='hex_value') THEN
+      ALTER TABLE colours ADD COLUMN hex_value TEXT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='appointments' AND column_name='colour_id') THEN
+      ALTER TABLE appointments ADD COLUMN colour_id UUID REFERENCES colours(id);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='treatments' AND column_name='colour_ids') THEN
+      ALTER TABLE treatments ADD COLUMN colour_ids TEXT[];
+    END IF;
+  END $$;
+`;

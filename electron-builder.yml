@@ -1,0 +1,41 @@
+appId: com.nailsatno4.app
+productName: The Nail Room
+directories:
+  buildResources: public
+  app: .
+  output: release
+files:
+  - "dist/electron/**"
+  - "package.json"
+  - "node_modules/**"
+extraResources:
+  - from: ".next/standalone"
+    to: "app/next"
+  - from: ".next/static"
+    to: "app/next/.next/static"
+  - from: "public"
+    to: "app/next/public"
+asar: true
+
+win:
+  target:
+    - nsis
+    - portable
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: The Nail Room
+
+portable:
+  artifactName: ${productName}-${version}-portable.exe
+
+publish:
+  provider: github
+  owner: your-github-username
+  repo: booking-app
+
+extraMetadata:
+  name: nails-at-no4

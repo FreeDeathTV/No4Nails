@@ -1,0 +1,53 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/**
+ * GLOBAL STYLES - The Nail Room at No4
+ * Mode: Professional (Technician View)
+ * Tokens sourced from AI-TRUTH-TABLE.md
+ */
+
+@layer base {
+  :root {
+    /* Professional Mode Defaults */
+    --background: 50 0% 98%;    /* neutral-50 */
+    --foreground: 0 0% 9%;      /* neutral-950 */
+    
+    --card: 0 0% 100%;
+    --card-foreground: 0 0% 9%;
+ 
+    --primary: 343 76% 68%;     /* rose-400 */
+    --primary-foreground: 343 100% 98%;
+ 
+    --secondary: 343 100% 98%;  /* rose-50 */
+    --secondary-foreground: 343 76% 40%;
+
+    --muted: 0 0% 96.1%;
+    --muted-foreground: 0 0% 45.1%;
+ 
+    --accent: 343 100% 98%;
+    --accent-foreground: 343 76% 40%;
+ 
+    --border: 0 0% 89.8%;
+    --input: 0 0% 89.8%;
+    --ring: 343 76% 68%;
+ 
+    --radius: 0.75rem;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-neutral-50 text-neutral-900 antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "ss01";
+  }
+}
+
+/* Custom selection color for the Rose brand identity */
+::selection {
+  @apply bg-rose-100 text-rose-900;
+}

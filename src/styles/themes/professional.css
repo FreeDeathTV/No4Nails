@@ -1,0 +1,22 @@
+/**
+ * PROFESSIONAL THEME: The Nail Room at No4
+ * Palette: Rose 400 & Neutral 50
+ */
+:root {
+  --brand-primary: 251 113 133; /* Rose 400 */
+  --brand-secondary: 245 245 245; /* Neutral 50 */
+  --calendar-grid: 229 229 229; /* Neutral 200 */
+  --text-main: 23 23 23; /* Neutral 900 */
+  --text-muted: 115 115 115; /* Neutral 500 */
+}
+
+/**
+ * PROFESSIONAL THEME OVERRIDE
+ * Location: src/styles/themes/professional.css
+ */
+.mode-professional {
+  --primary: 343 76% 68%;       /* rose-400 */
+  --secondary: 343 100% 98%;    /* rose-50 */
+  --ring: 343 76% 68%;
+  --background: 0 0% 98%;       /* neutral-50 */
+}

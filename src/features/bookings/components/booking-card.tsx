@@ -1,0 +1,503 @@
+'use client';
+
+import React, { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { formatTime } from '@/lib/utils/date-format-utils';
+import { logger } from '@/lib/logger';
+import { useBookingMutations } from '@/features/bookings/hooks/use-booking-mutations';
+import { useClientStore } from '@/stores/client-store';
+import { useTreatmentStore } from '@/stores/treatment-store';
+import { useAppStore } from '@/stores/app-store';
+import { useCalendarStore } from '@/stores/calendar-store';
+import { ClientCard } from '@/features/clients/components/client-card';
+import { Portal } from '@/components/ui/portal';
+import { X, Clock, Calendar, CheckCircle, Trash2, Plus } from 'lucide-react';
+import type { BookingWithDetails } from '@/features/bookings/types/booking-types';
+
+interface BookingCardProps {
+  appointment: BookingWithDetails;
+  onClose: () => void;
+}
+
+/**
+ * Authority: Master Alignment Protocol (v2.0)
+ * Logic: Preserved Cancellation Saga (ADR-011) & Success Routing.
+ * Visual: High-contrast WOW palette, Rose-tinted shadows, and Glassmorphism.
+ */
+export function BookingCard({ appointment, onClose }: BookingCardProps) {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const router = useRouter();
+  const [showClientProfile, setShowClientProfile] = useState(false);
+  const [notes, setNotes] = useState(appointment.notes ?? '');
+  const [isSavingNotes, setIsSavingNotes] = useState(false);
+  const [isAddingTreatment, setIsAddingTreatment] = useState(false);
+  const [selectedTreatmentId, setSelectedTreatmentId] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [viewStep, setViewStep] = useState<'workspace' | 'checkout' | 'receipt'>('workspace');
+  const [discountAmount, setDiscountAmount] = useState(0);
+  
+  const { 
+    updateAppointment, 
+    deleteAppointment,
+    addTreatmentToAppointment,
+    removeTreatmentFromAppointment
+  } = useBookingMutations();
+  const { updateClient, clients } = useClientStore();
+  const { treatments: allTreatments } = useTreatmentStore();
+  const addReminder = useAppStore((state) => state.addReminder);
+  const setSelectedDate = useCalendarStore((state) => state.setSelectedDate);
+  const fullClient = appointment.client_id
+    ? clients.find((c) => c.id === appointment.client_id)
+    : null;
+
+  // Handle Click Outside & Escape Key
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (showClientProfile) {
+          setShowClientProfile(false);
+          return;
+        }
+        onClose();
+      }
+    };
+    const handleClickOutside = (e: MouseEvent) => {
+      if (showClientProfile) return;
+      if (cardRef.current && !cardRef.current.contains(e.target as Node)) onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [onClose, showClientProfile]);
+
+  const handleCancel = async () => {
+    try {
+      if (appointment.client_id) {
+        const timestamp = new Date().toLocaleString('en-GB', { hour12: true });
+        const client = clients.find(c => c.id === appointment.client_id);
+        const existingNotes = client?.notes || '';
+        
+        await updateClient(appointment.client_id, {
+          notes: `${existingNotes}\n[CANCELLED BOOKING - ${timestamp}]`.trim(),
+        });
+      }
+      await deleteAppointment(appointment.id);
+      onClose();
+    } catch (err) {
+      logger.error('Cancellation failed', { err });
+    }
+  };
+
+  const handleStatusChange = async (newStatus: 'confirmed', options?: { closeAfter?: boolean }) => {
+    try {
+      await updateAppointment(appointment.id, { status: newStatus });
+      if (options?.closeAfter !== false) {
+        onClose();
+      }
+    } catch (err) {
+      logger.error('Status update failed', { err });
+    }
+  };
+
+  const handleComplete = () => {
+    setViewStep('checkout');
+  };
+
+  const handleSaveNotes = async () => {
+    if (isSavingNotes) return;
+    try {
+      setIsSavingNotes(true);
+      await updateAppointment(appointment.id, { notes: notes.trim() ? notes.trim() : null });
+    } catch (err) {
+      logger.error('Notes update failed', { err });
+    } finally {
+      setIsSavingNotes(false);
+    }
+  };
+
+  const duration =
+    typeof appointment.total_duration_minutes === 'number'
+      ? appointment.total_duration_minutes
+      : appointment.treatment?.service_duration_minutes || 0;
+
+  const subtotal =
+    typeof appointment.total_price === 'number'
+      ? appointment.total_price
+      : Number(appointment.total_price || 0);
+
+  const finalTotal = Math.max(subtotal - discountAmount, 0);
+
+  const preferredIntervalWeeks =
+    typeof (fullClient as any)?.preferred_rebooking_interval_weeks === 'number'
+      ? (fullClient as any).preferred_rebooking_interval_weeks
+      : 4;
+
+  const baseDate = appointment.start_time ? new Date(appointment.start_time as Date) : new Date();
+  const recommendedDate = new Date(
+    baseDate.getTime() + preferredIntervalWeeks * 7 * 24 * 60 * 60 * 1000
+  );
+  const reminderDate = new Date(
+    recommendedDate.getTime() - 3 * 24 * 60 * 60 * 1000
+  );
+
+  const handleConfirmPayment = async () => {
+    try {
+      await updateAppointment(appointment.id, { status: 'confirmed' as any });
+      setViewStep('receipt');
+    } catch (err) {
+      logger.error('Payment confirmation failed', { err });
+    }
+  };
+
+  const handleRebook = () => {
+    setSelectedDate(recommendedDate);
+    router.push('/');
+  };
+
+  const handleSetReminder = () => {
+    try {
+      addReminder({
+        id: crypto.randomUUID(),
+        client_id: appointment.client_id ?? null,
+        client_name: fullClient?.name ?? null,
+        appointment_id: appointment.id,
+        due_at: reminderDate.toISOString(),
+        message: `Time to rebook ${fullClient?.name || 'client'} on ${recommendedDate.toLocaleDateString('en-GB')}`,
+      });
+    } catch (err) {
+      logger.error('Set reminder failed', { err });
+    }
+  };
+
+  return (
+    <Portal>
+      <div
+        className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-md p-4 animate-in fade-in duration-200"
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div 
+          ref={cardRef}
+          className="w-full max-w-md bg-white rounded-[2.5rem] overflow-hidden shadow-[0_32px_64px_rgba(225,29,72,0.25)] border border-rose-100"
+        >
+        {/* Header: Navigation Rose Palette */}
+        <div className="bg-[#FFF1F2] p-8 relative border-b border-rose-100">
+          <button 
+            onClick={onClose}
+            className="absolute top-6 right-6 p-2 rounded-full bg-white shadow-sm text-rose-500 hover:scale-110 transition-transform"
+          >
+            <X size={20} />
+          </button>
+
+          <div className="flex items-center gap-2 mb-3">
+             <span className="px-3 py-1 bg-rose-500 text-white text-[9px] font-black uppercase tracking-widest rounded-full shadow-lg shadow-rose-200">
+               {appointment.status}
+             </span>
+          </div>
+          
+          {appointment.is_personal || !fullClient ? (
+            <h2 className="text-3xl font-black italic uppercase tracking-tighter text-neutral-900 leading-none">
+              {appointment.is_personal ? 'Personal Block' : (appointment.client?.name || 'Client Record')}
+            </h2>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowClientProfile(true)}
+              className="text-left group"
+              aria-label={`Open history for ${fullClient.name}`}
+            >
+              <span className="block text-3xl font-black italic uppercase tracking-tighter text-neutral-900 leading-none group-hover:text-rose-500 transition-colors">
+                {fullClient.name}
+              </span>
+              <span className="mt-1 inline-flex items-center text-[10px] font-black uppercase tracking-[0.3em] text-rose-400">
+                View History
+              </span>
+            </button>
+          )}
+          <p className="text-[#E11D48] font-bold text-xs mt-2 uppercase tracking-tight flex items-center gap-1">
+            <Calendar size={14} />
+            {appointment.treatments?.length ? appointment.treatments.map(t => t.name).join(', ') : (appointment.personal_title || 'General Block')}
+          </p>
+        </div>
+
+        {/* Content Body */}
+        <div className="p-8 space-y-6">
+          <div className="grid grid-cols-2 gap-4">
+            <div className="p-4 bg-neutral-50 rounded-2xl border border-neutral-100">
+              <p className="text-[10px] font-black uppercase text-neutral-400 tracking-widest mb-1 flex items-center gap-1">
+                <Clock size={12} /> Time
+              </p>
+              <p className="text-lg font-bold text-neutral-900">
+                {appointment.start_time ? formatTime(appointment.start_time as Date) : 'TBC'}
+              </p>
+            </div>
+            <div className="p-4 bg-neutral-50 rounded-2xl border border-neutral-100">
+              <p className="text-[10px] font-black uppercase text-neutral-400 tracking-widest mb-1">Duration</p>
+              <p className="text-lg font-bold text-neutral-900">{duration}m</p>
+            </div>
+          </div>
+
+          {/* Treatments List */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-[10px] font-black uppercase tracking-widest text-neutral-400">
+                Treatments
+              </label>
+              <button 
+                onClick={() => setIsAddingTreatment(!isAddingTreatment)}
+                className="text-[10px] font-black uppercase tracking-widest text-rose-500 hover:text-rose-600 flex items-center gap-1"
+              >
+                <Plus size={12} /> Add
+              </button>
+            </div>
+            
+            {isAddingTreatment && (
+              <div className="flex flex-col gap-2 mb-2 animate-in fade-in slide-in-from-top-2">
+                <div className="flex gap-2">
+                <select 
+                  value={selectedTreatmentId}
+                  onChange={(e) => setSelectedTreatmentId(e.target.value)}
+                  className="flex-1 p-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-bold"
+                >
+                  <option value="">Select Treatment...</option>
+                  {allTreatments.map(t => (
+                    <option key={t.id} value={t.id}>{t.name} ({t.service_duration_minutes}m - ${t.price_default})</option>
+                  ))}
+                </select>
+                <button
+                  onClick={async () => {
+                    if (!selectedTreatmentId) return;
+                    setError(null);
+                    try {
+                      await addTreatmentToAppointment(appointment.id, selectedTreatmentId);
+                      setIsAddingTreatment(false);
+                      setSelectedTreatmentId('');
+                    } catch (err: any) {
+                      setError(err.message || 'Failed to add treatment');
+                    }
+                  }}
+                  disabled={!selectedTreatmentId}
+                  className="px-3 py-1 bg-rose-500 text-white rounded-xl text-xs font-bold disabled:opacity-50"
+                >
+                  Add
+                </button>
+                </div>
+                {error && <p className="text-[10px] font-bold text-red-500">{error}</p>}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              {appointment.treatments?.map((t) => (
+                <div key={t.id} className="flex items-center justify-between p-3 bg-neutral-50 rounded-2xl border border-neutral-100">
+                   <div>
+                     <p className="text-sm font-bold text-neutral-900">{t.name}</p>
+                     <p className="text-xs text-neutral-500 font-medium">{t.duration_minutes}m • ${t.price}</p>
+                   </div>
+                   <button
+                     onClick={() => removeTreatmentFromAppointment(t.id, appointment.id)}
+                     className="p-2 text-neutral-400 hover:text-red-500 transition-colors"
+                   >
+                     <Trash2 size={14} />
+                   </button>
+                </div>
+              ))}
+              {(!appointment.treatments || appointment.treatments.length === 0) && (
+                 <div className="p-3 bg-neutral-50 rounded-2xl border border-dashed border-neutral-200 text-center text-xs text-neutral-400 font-medium">
+                   No treatments added
+                 </div>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-[10px] font-black uppercase tracking-widest text-neutral-400">
+              Session Notes
+            </label>
+            <textarea
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              onBlur={handleSaveNotes}
+              placeholder="Add notes for this treatment..."
+              className="w-full min-h-[110px] p-4 bg-neutral-50 border border-neutral-200 rounded-2xl text-sm font-semibold text-neutral-800 outline-none focus:ring-2 focus:ring-rose-400/30"
+            />
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handleSaveNotes}
+                className="px-4 py-2 text-[10px] font-black uppercase tracking-widest rounded-full border border-neutral-200 text-neutral-500 hover:border-rose-300 hover:text-rose-500 transition-colors"
+              >
+                {isSavingNotes ? 'Saving...' : 'Save Notes'}
+              </button>
+            </div>
+          </div>
+
+          {viewStep === 'workspace' && (
+            <div className="flex flex-col gap-3 pt-2">
+              {appointment.status === 'deposit_paid' && (
+                <button
+                  onClick={() => handleStatusChange('confirmed', { closeAfter: true })}
+                  className="w-full py-5 bg-indigo-500 text-white rounded-3xl font-black uppercase tracking-tighter shadow-xl shadow-indigo-100 hover:bg-indigo-600 transition-all active:scale-95"
+                >
+                  Confirm Booking
+                </button>
+              )}
+
+              <div className="flex gap-3">
+                <button
+                  onClick={handleCancel}
+                  className="flex-1 py-5 border-2 border-neutral-200 text-neutral-400 rounded-3xl font-black uppercase tracking-tighter hover:border-red-200 hover:text-red-500 hover:bg-red-50 transition-all flex items-center justify-center gap-2"
+                >
+                  <Trash2 size={18} />
+                  Cancel
+                </button>
+
+                {!appointment.is_personal && (
+                  <button
+                    onClick={handleComplete}
+                    className="flex-1 py-5 bg-neutral-900 text-white rounded-3xl font-black uppercase tracking-tighter shadow-2xl hover:bg-black transition-all active:scale-95 flex items-center justify-center gap-2"
+                  >
+                    <CheckCircle size={18} />
+                    Complete
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {viewStep === 'checkout' && (
+            <div className="mt-4 space-y-3 border-t border-neutral-100 pt-4">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black uppercase tracking-widest text-neutral-500">
+                  Checkout
+                </span>
+                <span className="text-xs font-semibold text-neutral-500">
+                  {appointment.treatments?.length || 0} items
+                </span>
+              </div>
+
+              <div className="space-y-2 max-h-40 overflow-y-auto">
+                {appointment.treatments?.map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex items-center justify-between text-sm text-neutral-800"
+                  >
+                    <span className="font-semibold">{t.name}</span>
+                    <span className="text-neutral-600">
+                      {t.duration_minutes}m • £{Number(t.price) / 100}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-neutral-600">Discount</span>
+                <input
+                  type="number"
+                  value={discountAmount || ''}
+                  onChange={(e) => {
+                    const value = Number(e.target.value);
+                    setDiscountAmount(Number.isNaN(value) ? 0 : value);
+                  }}
+                  className="w-24 px-2 py-1 text-right text-sm font-semibold bg-neutral-50 border border-neutral-200 rounded-xl"
+                />
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-xs font-black uppercase tracking-widest text-neutral-800">
+                  Total
+                </span>
+                <span className="text-lg font-black text-neutral-900">
+                  £{(finalTotal / 100).toFixed(2)}
+                </span>
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  onClick={() => setViewStep('workspace')}
+                  className="flex-1 py-3 border-2 border-neutral-200 text-neutral-500 rounded-2xl text-xs font-black uppercase tracking-widest hover:border-neutral-300 hover:bg-neutral-50 transition-all"
+                >
+                  Back
+                </button>
+                <button
+                  onClick={handleConfirmPayment}
+                  className="flex-1 py-3 bg-neutral-900 text-white rounded-2xl text-xs font-black uppercase tracking-widest hover:bg-black transition-all"
+                >
+                  Payment Received
+                </button>
+              </div>
+            </div>
+          )}
+
+          {viewStep === 'receipt' && (
+            <div className="mt-4 space-y-3 border-t border-neutral-100 pt-4">
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-neutral-900">
+                  Receipt ready for {fullClient?.name || appointment.client?.name || 'Client'}.
+                </p>
+                <p className="text-xs text-neutral-500">
+                  Total paid £{(finalTotal / 100).toFixed(2)} on{' '}
+                  {new Date().toLocaleDateString('en-GB')}
+                </p>
+              </div>
+
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-neutral-700">
+                  Recommended rebook date:{' '}
+                  {recommendedDate.toLocaleDateString('en-GB')}
+                </p>
+                <p className="text-xs text-neutral-500">
+                  Reminder scheduled for{' '}
+                  {reminderDate.toLocaleDateString('en-GB')} if enabled.
+                </p>
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  onClick={handleRebook}
+                  className="flex-1 py-3 bg-neutral-900 text-white rounded-2xl text-xs font-black uppercase tracking-widest hover:bg-black transition-all"
+                >
+                  Rebook Now
+                </button>
+                <button
+                  onClick={handleSetReminder}
+                  className="flex-1 py-3 border-2 border-rose-200 text-rose-500 rounded-2xl text-xs font-black uppercase tracking-widest hover:bg-rose-50 transition-all"
+                >
+                  Set Reminder
+                </button>
+              </div>
+
+              <button
+                onClick={onClose}
+                className="w-full mt-1 py-3 border border-neutral-200 text-neutral-500 rounded-2xl text-xs font-black uppercase tracking-widest hover:bg-neutral-50 transition-all"
+              >
+                Close
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+        {showClientProfile && fullClient ? (
+          <div
+            className="fixed inset-0 bg-neutral-900/40 backdrop-blur-sm flex items-center justify-center z-[120] p-4"
+            onClick={() => setShowClientProfile(false)}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <div onClick={(e) => e.stopPropagation()}>
+              <ClientCard
+                client={fullClient}
+                onClose={() => setShowClientProfile(false)}
+                onEdit={() => {}}
+                onDelete={() => {}}
+                initialTab="history"
+                showActions={false}
+              />
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </Portal>
+  );
+}

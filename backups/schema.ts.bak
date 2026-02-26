@@ -1,0 +1,156 @@
+import { pgTable, text, timestamp, uuid, integer, boolean, numeric, pgEnum } from 'drizzle-orm/pg-core';
+
+/**
+ * DATABASE SCHEMA
+ * Location: src/db/schema.ts
+ * Authority: ADR 012 (Smart Buffer), ADR 013 (12h Display), ADR 014 (PGlite)
+ * Logic: Enforces snake_case and mandatory duration fields to prevent scheduling drift.
+ */
+
+// --- ENUMS ---
+export const bookingStatusEnum = pgEnum('booking_status', ['draft', 'deposit_paid', 'confirmed', 'rejected', 'cancelled']);
+export const statusEnum = pgEnum('status', ['scheduled', 'in_progress', 'completed', 'cancelled', 'no_show']);
+export const colourTypeEnum = pgEnum('colour_type', ['gel', 'builder', 'polish', 'other']);
+export const usedAsEnum = pgEnum('used_as', ['main', 'accent', 'builder']);
+export const paymentStatusEnum = pgEnum('payment_status', ['pending', 'succeeded', 'failed', 'refunded']);
+
+// --- TABLES ---
+
+// 1. CLIENTS
+export const clients = pgTable('clients', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  name: text('name').notNull(),
+  initials: text('initials').notNull(),
+  phone: text('phone'),
+  notes: text('notes'),
+  visit_count: integer('visit_count').default(0).notNull(),
+  preferred_rebooking_interval_weeks: integer('preferred_rebooking_interval_weeks'),
+  portal_enabled: boolean('portal_enabled').default(false).notNull(),
+  login_passcode_hash: text('login_passcode_hash'),
+  login_token: text('login_token'),
+  last_login_at: timestamp('last_login_at', { withTimezone: true }),
+  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// 2. TREATMENTS
+export const treatments = pgTable('treatments', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  name: text('name').notNull(),
+  shorthand: text('shorthand').notNull(),
+  category: text('category').notNull(),
+  service_duration_minutes: integer('service_duration_minutes').notNull(),
+  price_default: numeric('price_default').notNull(),
+  default_rebooking_interval_weeks: integer('default_rebooking_interval_weeks'),
+  colour_ids: text('colour_ids').array(), // New field
+  is_active: boolean('is_active').default(true).notNull(),
+  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// 3. APPOINTMENTS
+export const appointments = pgTable('appointments', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  client_id: uuid('client_id').references(() => clients.id),
+  
+  // Deprecated: Replaced by appointment_treatments, kept for backward compatibility
+  treatment_id: uuid('treatment_id').references(() => treatments.id),
+  service_duration_minutes: integer('service_duration_minutes'), 
+
+  colour_id: uuid('colour_id').references(() => colours.id), // New field for single colour selection
+
+  start_time: timestamp('start_time', { withTimezone: true }).notNull(),
+  end_time: timestamp('end_time', { withTimezone: true }).notNull(),
+  
+  // New fields for multi-treatment support
+  total_duration_minutes: integer('total_duration_minutes').notNull().default(0),
+  total_price: numeric('total_price').notNull().default('0'),
+  
+  buffer_duration_minutes: integer('buffer_duration_minutes').default(15).notNull(),
+  status: statusEnum('status').default('scheduled').notNull(),
+  booking_status: bookingStatusEnum('booking_status').default('draft').notNull(),
+  is_personal: boolean('is_personal').default(false).notNull(),
+  personal_title: text('personal_title'),
+  notes: text('notes'),
+  stripe_payment_intent_id: text('stripe_payment_intent_id'),
+  medical_notes_acknowledged_at: timestamp('medical_notes_acknowledged_at', { withTimezone: true }),
+  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// 3a. APPOINTMENT_TREATMENTS
+export const appointmentTreatments = pgTable('appointment_treatments', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  appointment_id: uuid('appointment_id').references(() => appointments.id, { onDelete: 'cascade' }).notNull(),
+  treatment_id: uuid('treatment_id').references(() => treatments.id), // Nullable if treatment is deleted later? Or strict? User said FK.
+  name: text('name').notNull(), // Snapshot
+  price: numeric('price').notNull(), // Snapshot
+  duration_minutes: integer('duration_minutes').notNull(), // Snapshot
+  status: statusEnum('status').default('scheduled').notNull(),
+  added_at: timestamp('added_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// 3b. APPOINTMENT_NOTES
+export const appointmentNotes = pgTable('appointment_notes', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  appointment_id: uuid('appointment_id').references(() => appointments.id).notNull(),
+  tag: text('tag').notNull(),
+  note: text('note').notNull(),
+  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// 8. DB_VERSION (Backup & Restore)
+export const dbVersion = pgTable('db_version', {
+  version: integer('version').notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// 3c. CLIENT_NOTES
+export const clientNotes = pgTable('client_notes', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  client_id: uuid('client_id').references(() => clients.id).notNull(),
+  appointment_id: uuid('appointment_id').references(() => appointments.id),
+  tag: text('tag').notNull(),
+  note: text('note').notNull(),
+  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// 4. COLOURS
+export const colours = pgTable('colours', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  brand: text('brand').notNull(),
+  code: text('code').notNull(),
+  name: text('name'),
+  type: colourTypeEnum('type').default('gel').notNull(),
+  hex_value: text('hex_value'), // New field
+  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// 5. APPOINTMENT_COLOURS (Junction Table)
+export const appointmentColours = pgTable('appointment_colours', {
+  appointment_id: uuid('appointment_id').references(() => appointments.id).notNull(),
+  colour_id: uuid('colour_id').references(() => colours.id).notNull(),
+  used_as: usedAsEnum('used_as').default('main').notNull(),
+});
+
+// 6. PAYMENTS
+export const payments = pgTable('payments', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  booking_id: uuid('booking_id').references(() => appointments.id).notNull(),
+  stripe_payment_intent_id: text('stripe_payment_intent_id').notNull(),
+  amount: numeric('amount').notNull(),
+  status: paymentStatusEnum('status').notNull(),
+  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// 7. SETTINGS
+export const settings = pgTable('settings', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  opening_time: text('opening_time').notNull(),
+  closing_time: text('closing_time').notNull(),
+  working_days: text('working_days').array().notNull(), 
+  default_buffer: integer('default_buffer').notNull(),
+  note_tags: text('note_tags').array(),
+  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});

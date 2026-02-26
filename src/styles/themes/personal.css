@@ -1,0 +1,22 @@
+/**
+ * PERSONAL THEME: Nails at No4 Client View
+ * Palette: Violet 400 & Stone 50
+ */
+:root {
+  --brand-primary: 167 139 250; /* Violet 400 */
+  --brand-secondary: 250 250 249; /* Stone 50 */
+  --calendar-grid: 231 229 228; /* Stone 200 */
+  --text-main: 28 25 23; /* Stone 900 */
+  --text-muted: 120 113 108; /* Stone 500 */
+}
+
+/**
+ * PERSONAL THEME OVERRIDE
+ * Location: src/styles/themes/personal.css
+ */
+.mode-personal {
+  --primary: 262 83% 58%;       /* violet-500 (example) */
+  --secondary: 262 100% 98%;    /* violet-50 */
+  --ring: 262 83% 58%;
+  --background: 20 14% 97%;     /* stone-50 */
+}
