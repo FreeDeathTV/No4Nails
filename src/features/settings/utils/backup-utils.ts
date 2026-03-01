@@ -40,63 +40,68 @@ const BACKUP_VERSION = 1;
  * Exports all database tables to a JSON file.
  */
 export async function exportData() {
-  const db = await getDb();
-  if (!db) throw new Error("Database not initialized");
+  // Use bridge for database operations
+  const bridge = (window as any).dbBridge;
+  if (!bridge) throw new Error("Database bridge not available");
 
-  // Read all tables
-  const [
-    clientsData,
-    treatmentsData,
-    coloursData,
-    appointmentsData,
-    appointmentTreatmentsData,
-    settingsData,
-    dbVersionData,
-    appointmentNotesData,
-    clientNotesData,
-    appointmentColoursData,
-    syncStateData
-  ] = await Promise.all([
-    db.select().from(clients),
-    db.select().from(treatments),
-    db.select().from(colours),
-    db.select().from(appointments),
-    db.select().from(appointmentTreatments),
-    db.select().from(settings).limit(1),
-    db.select().from(dbVersion),
-    db.select().from(appointmentNotes),
-    db.select().from(clientNotes),
-    db.select().from(appointmentColours),
-    db.select().from(syncState)
-  ]);
+  try {
+    // Read all tables using raw SQL
+    const [
+      clientsResult,
+      treatmentsResult,
+      coloursResult,
+      appointmentsResult,
+      appointmentTreatmentsResult,
+      settingsResult,
+      dbVersionResult,
+      appointmentNotesResult,
+      clientNotesResult,
+      appointmentColoursResult,
+      syncStateResult
+    ] = await Promise.all([
+      bridge.query('SELECT * FROM clients'),
+      bridge.query('SELECT * FROM treatments'),
+      bridge.query('SELECT * FROM colours'),
+      bridge.query('SELECT * FROM appointments'),
+      bridge.query('SELECT * FROM appointment_treatments'),
+      bridge.query('SELECT * FROM settings LIMIT 1'),
+      bridge.query('SELECT * FROM db_version'),
+      bridge.query('SELECT * FROM appointment_notes'),
+      bridge.query('SELECT * FROM client_notes'),
+      bridge.query('SELECT * FROM appointment_colours'),
+      bridge.query('SELECT * FROM sync_state')
+    ]);
 
-  const backup: BackupData = {
-    version: BACKUP_VERSION,
-    timestamp: new Date().toISOString(),
-    data: {
-      clients: clientsData,
-      treatments: treatmentsData,
-      colours: coloursData,
-      appointments: appointmentsData,
-      appointment_treatments: appointmentTreatmentsData,
-      settings: settingsData,
-      db_version: dbVersionData,
-      appointment_notes: appointmentNotesData,
-      client_notes: clientNotesData,
-      appointment_colours: appointmentColoursData,
-      sync_state: syncStateData
-    }
-  };
+    const backup: BackupData = {
+      version: BACKUP_VERSION,
+      timestamp: new Date().toISOString(),
+      data: {
+        clients: clientsResult.rows,
+        treatments: treatmentsResult.rows,
+        colours: coloursResult.rows,
+        appointments: appointmentsResult.rows,
+        appointment_treatments: appointmentTreatmentsResult.rows,
+        settings: settingsResult.rows,
+        db_version: dbVersionResult.rows,
+        appointment_notes: appointmentNotesResult.rows,
+        client_notes: clientNotesResult.rows,
+        appointment_colours: appointmentColoursResult.rows,
+        sync_state: syncStateResult.rows
+      }
+    };
 
-  const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `no4-backup-${new Date().toISOString().split('T')[0]}.json`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `no4-backup-${new Date().toISOString().split('T')[0]}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  } catch (error) {
+    throw new Error(`Export failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
+  }
 }
 
 /**
@@ -125,55 +130,56 @@ export async function importData(file: File) {
         // 2. Recreate Schema
         await client.exec(SCHEMA_SQL);
 
-        // 3. Insert Data (using raw SQL or drizzle? Raw SQL might be faster for bulk, but drizzle is safer for types.
-        // However, since we dropped tables, we need to re-init drizzle or just use raw SQL to insert.
-        // We can use drizzle if we re-init it? getDb() handles init.
-        // But getDb() checks if db exists.
-        // Let's use raw SQL for insertion to be sure, or just loop with drizzle.
-        // Using drizzle requires the db object to be valid. The db object holds the client. 
-        // The client is still connected (in-memory/indexeddb).
-        // So drizzle object *should* still work if the schema matches.
-        
-        // But we dropped tables. Drizzle might cache schema? No, Drizzle generates SQL based on definitions.
-        // So it should work.
-        
-        // Let's use the `db` instance.
-        const db = await getDb();
-        if (!db) throw new Error("Database not initialized");
-
-        // Helper to batch insert
-        const insertBatch = async (table: any, rows: any[]) => {
+        // 3. Insert Data using raw SQL for better performance and reliability
+        const insertBatch = async (tableName: string, rows: any[]) => {
           if (rows && rows.length > 0) {
-            const effectiveRows =
-              table === settings && rows.length > 1 ? [rows[0]] : rows;
+            // Handle settings table which should only have one row
+            const effectiveRows = tableName === 'settings' && rows.length > 1 ? [rows[0]] : rows;
 
-            await db.insert(table).values(effectiveRows.map(row => ({
-              ...row,
-              created_at: row.created_at ? new Date(row.created_at) : undefined,
-              updated_at: row.updated_at ? new Date(row.updated_at) : undefined,
-              start_time: row.start_time ? new Date(row.start_time) : undefined,
-              end_time: row.end_time ? new Date(row.end_time) : undefined,
-              last_login_at: row.last_login_at ? new Date(row.last_login_at) : undefined,
-              added_at: row.added_at ? new Date(row.added_at) : undefined,
-              medical_notes_acknowledged_at: row.medical_notes_acknowledged_at ? new Date(row.medical_notes_acknowledged_at) : undefined,
-            })));
+            for (const row of effectiveRows) {
+              // Convert dates to ISO strings for SQL
+              const rowWithDates = {
+                ...row,
+                created_at: row.created_at ? new Date(row.created_at).toISOString() : undefined,
+                updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : undefined,
+                start_time: row.start_time ? new Date(row.start_time).toISOString() : undefined,
+                end_time: row.end_time ? new Date(row.end_time).toISOString() : undefined,
+                last_login_at: row.last_login_at ? new Date(row.last_login_at).toISOString() : undefined,
+                added_at: row.added_at ? new Date(row.added_at).toISOString() : undefined,
+                medical_notes_acknowledged_at: row.medical_notes_acknowledged_at ? new Date(row.medical_notes_acknowledged_at).toISOString() : undefined,
+              };
+
+              // Build INSERT statement
+              const columns = Object.keys(rowWithDates).join(', ');
+              const values = Object.values(rowWithDates)
+                .map(value => {
+                  if (value === null || value === undefined) return 'NULL';
+                  if (typeof value === 'string') return `'${value.replace(/'/g, "''")}'`;
+                  if (typeof value === 'number') return value;
+                  if (typeof value === 'boolean') return value ? 'true' : 'false';
+                  return `'${JSON.stringify(value)}'`;
+                })
+                .join(', ');
+
+              await client.exec(`INSERT INTO ${tableName} (${columns}) VALUES (${values})`);
+            }
           }
         };
 
         // Insert in dependency order
-        await insertBatch(clients, backup.data.clients);
-        await insertBatch(treatments, backup.data.treatments);
-        await insertBatch(colours, backup.data.colours);
-        await insertBatch(settings, backup.data.settings);
-        await insertBatch(dbVersion, backup.data.db_version);
+        await insertBatch('clients', backup.data.clients);
+        await insertBatch('treatments', backup.data.treatments);
+        await insertBatch('colours', backup.data.colours);
+        await insertBatch('settings', backup.data.settings);
+        await insertBatch('db_version', backup.data.db_version);
         
-        await insertBatch(appointments, backup.data.appointments);
+        await insertBatch('appointments', backup.data.appointments);
         
-        await insertBatch(appointmentTreatments, backup.data.appointment_treatments);
-        if (backup.data.appointment_notes) await insertBatch(appointmentNotes, backup.data.appointment_notes);
-        if (backup.data.client_notes) await insertBatch(clientNotes, backup.data.client_notes);
-        if (backup.data.appointment_colours) await insertBatch(appointmentColours, backup.data.appointment_colours);
-        if (backup.data.sync_state) await insertBatch(syncState, backup.data.sync_state);
+        await insertBatch('appointment_treatments', backup.data.appointment_treatments);
+        if (backup.data.appointment_notes) await insertBatch('appointment_notes', backup.data.appointment_notes);
+        if (backup.data.client_notes) await insertBatch('client_notes', backup.data.client_notes);
+        if (backup.data.appointment_colours) await insertBatch('appointment_colours', backup.data.appointment_colours);
+        if (backup.data.sync_state) await insertBatch('sync_state', backup.data.sync_state);
         
         // Update local timestamp to ensure auto-sync detects the change
         triggerPostWriteSync();

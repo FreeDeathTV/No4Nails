@@ -20,20 +20,18 @@ export function DbConnectionTest() {
     try {
       console.log('[TNR-DEBUG] Starting database connection test...');
       
-      const { getDb } = await import('@/db');
-      const db = await getDb();
-      
-      if (!db) {
-        throw new Error('Database connection failed - getDb() returned null');
+      // Check if dbBridge is available
+      const bridge = (window as any).dbBridge;
+      if (!bridge) {
+        throw new Error('Database bridge not available');
       }
-
-      console.log('[TNR-DEBUG] Database connection successful');
-      setDbStatus('✅ Database connection successful');
       
-      // Test a simple query
+      console.log('[TNR-DEBUG] Database bridge available, testing connection...');
+      
+      // Test a simple query using the bridge
       console.log('[TNR-DEBUG] Testing simple query...');
-      const result = await db.query.clients.findMany({ limit: 1 });
-      console.log('[TNR-DEBUG] Query result:', result);
+      const result = await bridge.query('SELECT 1 as test');
+      console.log('[TNR-DEBUG] Bridge query result:', result);
       
       setDbStatus('✅ Database connection and queries working');
       
@@ -52,13 +50,12 @@ export function DbConnectionTest() {
     try {
       console.log('[TNR-DEBUG] Starting schema tables test...');
       
-      const { getDb } = await import('@/db');
-      const db = await getDb();
-      
-      if (!db) {
-        throw new Error('Database connection failed');
+      // Use bridge for schema test
+      const bridge = (window as any).dbBridge;
+      if (!bridge) {
+        throw new Error('Database bridge not available');
       }
-
+      
       // Test if sync tables exist
       const syncTables = ['sync_log', 'sync_audit', 'sync_state', 'sync_log_cloud'];
       const results: { [key: string]: boolean } = {};
@@ -66,7 +63,7 @@ export function DbConnectionTest() {
       for (const table of syncTables) {
         try {
           // Use the raw SQL method for checking table existence
-          const result = await db.execute(sql`SELECT to_regclass('public.${table}') as exists`);
+          const result = await bridge.query(`SELECT to_regclass('public.${table}') as exists`);
           const exists = result.rows[0]?.exists;
           results[table] = Boolean(exists);
           console.log(`[TNR-DEBUG] Table ${table} exists:`, results[table]);

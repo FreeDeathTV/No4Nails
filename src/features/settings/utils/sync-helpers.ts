@@ -51,13 +51,14 @@ export async function recordMutation(params: {
     hasChecksum: !!params.checksum
   });
 
-  const db = await getDb();
-  if (!db) {
-    console.warn('[TNR-WARN] recordMutation: Database not available, skipping mutation tracking');
+  // Use bridge for database operations
+  const bridge = (window as any).dbBridge;
+  if (!bridge) {
+    console.warn('[TNR-WARN] recordMutation: Database bridge not available, skipping mutation tracking');
     return;
   }
 
-  console.log('[TNR-DEBUG] recordMutation: Database connection successful');
+  console.log('[TNR-DEBUG] recordMutation: Database bridge connection successful');
 
   try {
     // Generate checksum if not provided
@@ -81,7 +82,26 @@ export async function recordMutation(params: {
     };
 
     console.log('[TNR-DEBUG] recordMutation: Preparing to insert mutation...');
-    await db.insert(syncLog).values(mutation);
+    
+    // Convert dates to ISO strings for SQL
+    const mutationWithDates = {
+      ...mutation,
+      created_at: mutation.created_at.toISOString(),
+    };
+
+    // Build INSERT statement
+    const columns = Object.keys(mutationWithDates).join(', ');
+    const values = Object.values(mutationWithDates)
+      .map(value => {
+        if (value === null || value === undefined) return 'NULL';
+        if (typeof value === 'string') return `'${value.replace(/'/g, "''")}'`;
+        if (typeof value === 'number') return value;
+        if (typeof value === 'boolean') return value ? 'true' : 'false';
+        return `'${JSON.stringify(value)}'`;
+      })
+      .join(', ');
+
+    await bridge.exec(`INSERT INTO sync_log (${columns}) VALUES (${values})`);
     console.log(`[TNR-INFO] Mutation recorded: ${params.operation} on ${params.table} (${params.recordId})`);
   } catch (error) {
     console.error('[TNR-ERROR] Failed to record mutation:', error);
@@ -126,12 +146,15 @@ export async function generateChecksum(data: any): Promise<string> {
  * @param syncedAt - Timestamp when sync completed
  */
 export async function markMutationsAsSynced(batchId: string, syncedAt: Date) {
-  const db = await getDb();
-  if (!db) return;
+  // Use bridge for database operations
+  const bridge = (window as any).dbBridge;
+  if (!bridge) return;
 
-  await db.update(syncLog)
-    .set({ synced_at: syncedAt, sync_batch_id: batchId })
-    .where(eq(syncLog.sync_batch_id, batchId));
+  await bridge.exec(`
+    UPDATE sync_log 
+    SET synced_at = '${syncedAt.toISOString()}', sync_batch_id = '${batchId}'
+    WHERE sync_batch_id = '${batchId}'
+  `);
 }
 
 /**
@@ -141,12 +164,17 @@ export async function markMutationsAsSynced(batchId: string, syncedAt: Date) {
  * @returns Array of unsynced mutations
  */
 export async function getUnsyncedMutations() {
-  const db = await getDb();
-  if (!db) return [];
+  // Use bridge for database operations
+  const bridge = (window as any).dbBridge;
+  if (!bridge) return [];
 
-  return await db.select().from(syncLog)
-    .where(sql`${syncLog.synced_at} IS NULL`)
-    .orderBy(syncLog.created_at);
+  const result = await bridge.query(`
+    SELECT * FROM sync_log 
+    WHERE synced_at IS NULL 
+    ORDER BY created_at
+  `);
+
+  return result.rows;
 }
 
 /**
@@ -162,8 +190,9 @@ export async function recordSyncAudit(params: {
   errorMessage?: string;
   batchId?: string;
 }) {
-  const db = await getDb();
-  if (!db) return;
+  // Use bridge for database operations
+  const bridge = (window as any).dbBridge;
+  if (!bridge) return;
 
   const audit = {
     operation: params.operation,
@@ -176,5 +205,24 @@ export async function recordSyncAudit(params: {
     batch_id: params.batchId || null,
   };
 
-  await db.insert(syncAudit).values(audit);
+  // Convert dates to ISO strings for SQL
+  const auditWithDates = {
+    ...audit,
+    started_at: audit.started_at.toISOString(),
+    completed_at: audit.completed_at.toISOString(),
+  };
+
+  // Build INSERT statement
+  const columns = Object.keys(auditWithDates).join(', ');
+  const values = Object.values(auditWithDates)
+    .map(value => {
+      if (value === null || value === undefined) return 'NULL';
+      if (typeof value === 'string') return `'${value.replace(/'/g, "''")}'`;
+      if (typeof value === 'number') return value;
+      if (typeof value === 'boolean') return value ? 'true' : 'false';
+      return `'${JSON.stringify(value)}'`;
+    })
+    .join(', ');
+
+  await bridge.exec(`INSERT INTO sync_audit (${columns}) VALUES (${values})`);
 }

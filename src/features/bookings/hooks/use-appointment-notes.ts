@@ -24,20 +24,23 @@ export function useAppointmentNotes(appointmentId?: string | null): AppointmentN
     }
 
     setIsLoading(true);
-    const db = await getDb();
-    if (!db) {
+    
+    // Use bridge for database operations
+    const bridge = (window as any).dbBridge;
+    if (!bridge) {
+      console.error('Database bridge not available');
       setIsLoading(false);
       return;
     }
 
     try {
-      const rows = await db
-        .select()
-        .from(appointmentNotes)
-        .where(eq(appointmentNotes.appointment_id, appointmentId))
-        .orderBy(desc(appointmentNotes.created_at));
+      const result = await bridge.query(`
+        SELECT * FROM appointment_notes 
+        WHERE appointment_id = '${appointmentId}'
+        ORDER BY created_at DESC
+      `);
 
-      setNotes(rows as AppointmentNote[]);
+      setNotes(result.rows as AppointmentNote[]);
     } catch (error) {
       logger.error('Appointment notes fetch error', { error });
     } finally {
@@ -55,20 +58,23 @@ export function useAppointmentNotes(appointmentId?: string | null): AppointmentN
 
     const guardedLoad = async () => {
       setIsLoading(true);
-      const db = await getDb();
-      if (!db) {
+      
+      // Use bridge for database operations
+      const bridge = (window as any).dbBridge;
+      if (!bridge) {
+        console.error('Database bridge not available');
         setIsLoading(false);
         return;
       }
 
       try {
-        const rows = await db
-          .select()
-          .from(appointmentNotes)
-          .where(eq(appointmentNotes.appointment_id, appointmentId))
-          .orderBy(desc(appointmentNotes.created_at));
+        const result = await bridge.query(`
+          SELECT * FROM appointment_notes 
+          WHERE appointment_id = '${appointmentId}'
+          ORDER BY created_at DESC
+        `);
 
-        if (isActive) setNotes(rows as AppointmentNote[]);
+        if (isActive) setNotes(result.rows as AppointmentNote[]);
       } catch (error) {
         logger.error('Appointment notes fetch error', { error });
       } finally {

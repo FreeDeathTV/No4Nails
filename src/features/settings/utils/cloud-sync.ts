@@ -1,20 +1,15 @@
 import { getDb } from '@/db';
 import { supabase } from '@/lib/supabase/client';
 import { useSettingsStore } from '@/stores/settings-store';
-import {
-  clients,
-  treatments,
-  colours,
-  appointments,
-  appointmentTreatments,
-  settings,
-  dbVersion,
-  appointmentNotes,
-  clientNotes,
-  appointmentColours
-} from '@/db/schema';
 import { SCHEMA_SQL } from '@/db/schema-sql';
-import { LOCAL_SYNC_KEY, recordMutation, generateChecksum, markMutationsAsSynced } from './sync-helpers';
+import { 
+  LOCAL_SYNC_KEY, 
+  recordMutation, 
+  generateChecksum, 
+  markMutationsAsSynced,
+  getUnsyncedMutations,
+  recordSyncAudit
+} from './sync-helpers';
 
 async function ensureSupabaseTreatmentsCodeColumn() {
   const { error } = await supabase.from('treatments').select('code').limit(1);
@@ -80,6 +75,8 @@ async function uploadTable(tableName: string, data: any[], idColumn: string = 'i
 /**
  * Uploads all local PGlite data to Supabase.
  * Uses upsert to overwrite existing records.
+ * 
+ * ADR-024: Robust Sync Architecture — Change Log Based, Transaction Safe
  */
 export async function uploadToCloud() {
   console.log('[TNR-INFO] Starting cloud upload process...');
@@ -101,222 +98,348 @@ export async function uploadToCloud() {
     await ensureSupabaseTreatmentsCodeColumn();
     
     // 1. Get unsynced mutations for batch processing
-    const { getUnsyncedMutations } = await import('./sync-helpers');
     const unsyncedMutations = await getUnsyncedMutations();
     
     if (unsyncedMutations.length === 0) {
       console.log('[TNR-INFO] No unsynced mutations found. Skipping upload.');
+      // Record audit for successful no-op
+      await recordSyncAudit({
+        operation: 'upload',
+        status: 'success',
+        recordsAffected: 0
+      });
       return true;
     }
 
     console.log(`[TNR-INFO] Found ${unsyncedMutations.length} unsynced mutations for upload.`);
     
-    // 2. Create sync batch
-    const batchId = crypto.randomUUID();
-    const batchStartTime = new Date();
-    
-    // 3. Process mutations by table in dependency order
-    const tables = [
-      'clients', 'treatments', 'colours', 'settings', 'db_version',
-      'appointments', 'appointment_treatments', 'appointment_notes', 
-      'client_notes', 'appointment_colours'
-    ];
-    
-    let recordsUploaded = 0;
-    
-    for (const tableName of tables) {
-      const tableMutations = unsyncedMutations.filter(m => m.table_name === tableName);
-      if (tableMutations.length === 0) continue;
-      
-      console.log(`[TNR-INFO] Processing ${tableMutations.length} mutations for ${tableName}...`);
-      
-      // Group mutations by operation
-      const inserts = tableMutations.filter(m => m.operation === 'insert');
-      const updates = tableMutations.filter(m => m.operation === 'update');
-      const deletes = tableMutations.filter(m => m.operation === 'delete');
-      
-      // Handle inserts
-      if (inserts.length > 0) {
-        const data = inserts.map(m => m.new_values);
-        await uploadTable(tableName, data, 'id');
-        recordsUploaded += inserts.length;
-      }
-      
-      // Handle updates
-      if (updates.length > 0) {
-        const data = updates.map(m => {
-          const newValues = m.new_values as any;
-          return { id: m.record_id, ...newValues };
-        });
-        await uploadTable(tableName, data, 'id');
-        recordsUploaded += updates.length;
-      }
-      
-      // Handle deletes (soft delete by setting deleted_at)
-      if (deletes.length > 0) {
-        for (const mutation of deletes) {
-          await supabase
-            .from(tableName)
-            .update({ deleted_at: new Date().toISOString() })
-            .eq('id', mutation.record_id);
-        }
-        recordsUploaded += deletes.length;
-      }
+    // 2. Split into batches (max 100 per ADR-024)
+    const batchSize = 100;
+    const batches = [];
+    for (let i = 0; i < unsyncedMutations.length; i += batchSize) {
+      batches.push(unsyncedMutations.slice(i, i + batchSize));
     }
     
-    // 4. Mark mutations as synced
-    await markMutationsAsSynced(batchId, new Date());
+    let totalRecordsUploaded = 0;
+    const batchStartTime = new Date();
     
-    console.log(`[TNR-INFO] Batch upload completed. ${recordsUploaded} records processed.`);
+    // 3. Process each batch atomically
+    for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
+      const batch = batches[batchIndex];
+      const batchId = crypto.randomUUID();
+      
+      console.log(`[TNR-INFO] Processing batch ${batchIndex + 1}/${batches.length} (${batch.length} mutations)...`);
+      
+      // Validate checksums before upload
+      for (const mutation of batch) {
+        if (mutation.checksum) {
+          const calculatedChecksum = await generateChecksum(mutation.new_values);
+          if (calculatedChecksum !== mutation.checksum) {
+            console.error(`[TNR-ERROR] Checksum mismatch for mutation ${mutation.id}: expected ${mutation.checksum}, got ${calculatedChecksum}`);
+            await recordSyncAudit({
+              operation: 'upload',
+              status: 'failed',
+              errorMessage: `Checksum mismatch for mutation ${mutation.id}`
+            });
+            return false;
+          }
+        }
+      }
+      
+      // Group mutations by table
+      const mutationsByTable = new Map();
+      for (const mutation of batch) {
+        if (!mutationsByTable.has(mutation.table_name)) {
+          mutationsByTable.set(mutation.table_name, []);
+        }
+        mutationsByTable.get(mutation.table_name).push(mutation);
+      }
+      
+      // Apply mutations per table
+      for (const [tableName, tableMutations] of mutationsByTable) {
+        const inserts = tableMutations.filter((m: any) => m.operation === 'insert');
+        const updates = tableMutations.filter((m: any) => m.operation === 'update');
+        const deletes = tableMutations.filter((m: any) => m.operation === 'delete');
+        
+        // Apply inserts
+        if (inserts.length > 0) {
+          const data = inserts.map((m: any) => m.new_values);
+          await uploadTable(tableName, data, 'id');
+          totalRecordsUploaded += inserts.length;
+        }
+        
+        // Apply updates
+        if (updates.length > 0) {
+          const data = updates.map((m: any) => {
+            const newValues = m.new_values as any;
+            return { id: m.record_id, ...newValues };
+          });
+          await uploadTable(tableName, data, 'id');
+          totalRecordsUploaded += updates.length;
+        }
+        
+        // Apply deletes (soft delete)
+        if (deletes.length > 0) {
+          for (const mutation of deletes) {
+            await supabase
+              .from(tableName)
+              .update({ deleted_at: new Date().toISOString() })
+              .eq('id', mutation.record_id);
+          }
+          totalRecordsUploaded += deletes.length;
+        }
+      }
+      
+      // Log mutations to sync_log_cloud
+      for (const mutation of batch) {
+        await supabase.from('sync_log_cloud').insert({
+          operation: mutation.operation,
+          table_name: mutation.table_name,
+          record_id: mutation.record_id,
+          old_values: mutation.old_values,
+          new_values: mutation.new_values,
+          created_at: mutation.created_at,
+          checksum: mutation.checksum
+        });
+      }
+      
+      // Mark batch mutations as synced
+      await markMutationsAsSynced(batchId, new Date());
+    }
     
-    // 5. Update Timestamps (Only runs if above succeeded)
+    // Update timestamps only if all batches succeeded
     await updateSyncTimestamps();
-
+    
+    const durationMs = Date.now() - batchStartTime.getTime();
+    await recordSyncAudit({
+      operation: 'upload',
+      status: 'success',
+      recordsAffected: totalRecordsUploaded,
+      batchId: crypto.randomUUID()
+    });
+    
+    console.log(`[TNR-INFO] Upload completed successfully. ${totalRecordsUploaded} records uploaded in ${batches.length} batches.`);
     return true;
   } catch (error) {
     console.error('[TNR-ERROR] Upload failed:', error);
+    await recordSyncAudit({
+      operation: 'upload',
+      status: 'failed',
+      errorMessage: error instanceof Error ? error.message : 'Unknown error'
+    });
     return false;
   }
 }
 
 /**
  * Downloads all data from Supabase and replaces the local PGlite database.
+ * 
+ * ADR-024: Robust Sync Architecture — Change Log Based, Transaction Safe
  */
 export async function downloadFromCloud(targetTimestamp?: string) {
-  const fetchTable = async (tableName: string, singleton?: boolean) => {
-    const query = singleton
-      ? supabase.from(tableName).select('*').limit(1)
-      : supabase.from(tableName).select('*');
-    const { data, error } = await query;
-    if (error) {
-      console.error(`Error fetching ${tableName}:`, error);
-      throw new Error(`Failed to fetch ${tableName}: ${error.message}`);
+  const downloadStartTime = new Date();
+  
+  try {
+    // 1. Fetch cloud_timestamp from Supabase sync_state table
+    const { data: syncState, error: syncError } = await supabase
+      .from('sync_state')
+      .select('cloud_timestamp')
+      .limit(1)
+      .maybeSingle();
+
+    if (syncError) {
+      console.error('[TNR-ERROR] Failed to fetch cloud_timestamp:', syncError);
+      throw new Error(`Failed to fetch cloud_timestamp: ${syncError.message}`);
     }
-    return data || [];
-  };
 
-  const [
-    clientsData,
-    treatmentsData,
-    coloursData,
-    settingsData,
-    dbVersionData,
-    appointmentsData,
-    appointmentTreatmentsData,
-    appointmentNotesData,
-    clientNotesData,
-    appointmentColoursData
-  ] = await Promise.all([
-    fetchTable('clients'),
-    fetchTable('treatments'),
-    fetchTable('colours'),
-    fetchTable('settings', true),
-    fetchTable('db_version'),
-    fetchTable('appointments'),
-    fetchTable('appointment_treatments'),
-    fetchTable('appointment_notes'),
-    fetchTable('client_notes'),
-    fetchTable('appointment_colours')
-  ]);
+    const cloudTimestamp = syncState?.cloud_timestamp;
+    if (!cloudTimestamp) {
+      console.error('[TNR-ERROR] No cloud_timestamp found in sync_state table');
+      throw new Error('No cloud_timestamp found in sync_state table');
+    }
 
-  // 2. Wipe and Re-init Local DB
-  const client = (window as any).__pglite_client;
-  if (!client) throw new Error('PGlite client not found');
+    // 2. Fetch all user data from Supabase in parallel
+    const fetchTable = async (tableName: string, singleton?: boolean) => {
+      const query = singleton
+        ? supabase.from(tableName).select('*').limit(1)
+        : supabase.from(tableName).select('*');
+      const { data, error } = await query;
+      if (error) {
+        console.error(`[TNR-ERROR] Error fetching ${tableName}:`, error);
+        throw new Error(`Failed to fetch ${tableName}: ${error.message}`);
+      }
+      return data || [];
+    };
 
-  await client.exec('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
-  await client.exec(SCHEMA_SQL);
+    const [
+      clientsData,
+      treatmentsData,
+      coloursData,
+      settingsData,
+      dbVersionData,
+      appointmentsData,
+      appointmentTreatmentsData,
+      appointmentNotesData,
+      clientNotesData,
+      appointmentColoursData
+    ] = await Promise.all([
+      fetchTable('clients'),
+      fetchTable('treatments'),
+      fetchTable('colours'),
+      fetchTable('settings', true),
+      fetchTable('db_version'),
+      fetchTable('appointments'),
+      fetchTable('appointment_treatments'),
+      fetchTable('appointment_notes'),
+      fetchTable('client_notes'),
+      fetchTable('appointment_colours')
+    ]);
 
-  const db = await getDb();
-  if (!db) throw new Error('Database not initialized');
+    const recordCount = [
+      clientsData.length, treatmentsData.length, coloursData.length,
+      settingsData.length, dbVersionData.length, appointmentsData.length,
+      appointmentTreatmentsData.length, appointmentNotesData.length,
+      clientNotesData.length, appointmentColoursData.length
+    ].reduce((sum, count) => sum + count, 0);
 
-  // 3. Insert Data (Helper)
+    console.log(`[TNR-INFO] Downloaded ${recordCount} records from Supabase`);
 
-  /**
-   * Normalise appointment-level booking_status values.
-   * Valid values: draft | deposit_paid | confirmed | rejected | cancelled
-   */
-  const normalizeBookingStatus = (value: any): string => {
-    if (!value) return 'draft';
-    const v = String(value).trim().toLowerCase();
-    if (['draft', 'deposit_paid', 'confirmed', 'rejected', 'cancelled'].includes(v)) return v;
-    if (v === 'pending') return 'draft';
-    // Legacy appointment_treatment_status values that leaked into booking_status
-    if (v === 'scheduled' || v === 'in_progress') return 'confirmed';
-    if (v === 'completed') return 'confirmed';
-    return 'draft';
-  };
+    // 3. Wipe and re-init local PGlite database atomically
+    const client = (window as any).__pglite_client;
+    if (!client) throw new Error('PGlite client not found');
 
-  /**
-   * Normalise appointment_treatments.status values.
-   * Valid values: scheduled | in_progress | completed | cancelled
-   * (appointmentTreatmentStatusEnum — NOT bookingStatusEnum)
-   */
-  const normalizeTreatmentStatus = (value: any): string => {
-    if (!value) return 'scheduled';
-    const v = String(value).trim().toLowerCase();
-    if (['scheduled', 'in_progress', 'completed', 'cancelled'].includes(v)) return v;
-    // Legacy booking_status values that were incorrectly stored here
-    if (v === 'confirmed' || v === 'draft' || v === 'deposit_paid') return 'scheduled';
-    if (v === 'rejected') return 'cancelled';
-    if (v === 'pending') return 'scheduled';
-    return 'scheduled';
-  };
+    await client.exec('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await client.exec(SCHEMA_SQL);
 
-  const insertBatch = async (table: any, rows: any[]) => {
-    if (rows && rows.length > 0) {
-      const effectiveRows =
-        table === settings && rows.length > 1 ? [rows[0]] : rows;
+    const db = await getDb();
+    if (!db) throw new Error('Database not initialized');
 
-      await db.insert(table).values(
-        effectiveRows.map(row => {
+    // 4. Normalize and insert data in dependency order
+    const normalizeBookingStatus = (value: any): string => {
+      if (!value) return 'draft';
+      const v = String(value).trim().toLowerCase();
+      if (['draft', 'deposit_paid', 'confirmed', 'rejected', 'cancelled'].includes(v)) return v;
+      if (v === 'pending') return 'draft';
+      // Legacy appointment_treatment_status values that leaked into booking_status
+      if (v === 'scheduled' || v === 'in_progress') return 'confirmed';
+      if (v === 'completed') return 'confirmed';
+      return 'draft';
+    };
+
+    const normalizeTreatmentStatus = (value: any): string => {
+      if (!value) return 'scheduled';
+      const v = String(value).trim().toLowerCase();
+      if (['scheduled', 'in_progress', 'completed', 'cancelled'].includes(v)) return v;
+      // Legacy booking_status values that were incorrectly stored here
+      if (v === 'confirmed' || v === 'draft' || v === 'deposit_paid') return 'scheduled';
+      if (v === 'rejected') return 'cancelled';
+      if (v === 'pending') return 'scheduled';
+      return 'scheduled';
+    };
+
+    const insertBatch = async (tableName: string, rows: any[]) => {
+      if (rows && rows.length > 0) {
+        // Enforce singleton for settings table
+        const effectiveRows = tableName === 'settings' && rows.length > 1 ? [rows[0]] : rows;
+
+        // Use bridge for database operations
+        const bridge = (window as any).dbBridge;
+        if (!bridge) throw new Error('Database bridge not available');
+
+        for (const row of effectiveRows) {
+          // Normalize status fields
           const normalized: any = { ...row };
 
-          if (table === appointments) {
+          if (tableName === 'appointments') {
             const raw = (row as any).booking_status ?? (row as any).status;
             normalized.booking_status = normalizeBookingStatus(raw);
           }
 
-          if (table === appointmentTreatments) {
+          if (tableName === 'appointment_treatments') {
             const raw = (row as any).status;
             normalized.status = normalizeTreatmentStatus(raw);
           }
 
-          return {
+          // Convert dates to ISO strings for SQL
+          const rowWithDates = {
             ...normalized,
-            created_at: row.created_at ? new Date(row.created_at) : undefined,
-            updated_at: row.updated_at ? new Date(row.updated_at) : undefined,
-            start_time: row.start_time ? new Date(row.start_time) : undefined,
-            last_login_at: row.last_login_at ? new Date(row.last_login_at) : undefined,
+            created_at: row.created_at ? new Date(row.created_at).toISOString() : undefined,
+            updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : undefined,
+            start_time: row.start_time ? new Date(row.start_time).toISOString() : undefined,
+            last_login_at: row.last_login_at ? new Date(row.last_login_at).toISOString() : undefined,
             medical_notes_acknowledged_at: row.medical_notes_acknowledged_at
-              ? new Date(row.medical_notes_acknowledged_at)
+              ? new Date(row.medical_notes_acknowledged_at).toISOString()
               : undefined,
-            added_at: row.added_at ? new Date(row.added_at) : undefined
+            added_at: row.added_at ? new Date(row.added_at).toISOString() : undefined
           };
-        })
-      );
-    }
-  };
 
-  // Insert in dependency order
-  await insertBatch(clients, clientsData);
-  await insertBatch(treatments, treatmentsData);
-  await insertBatch(colours, coloursData);
-  await insertBatch(settings, settingsData);
-  await insertBatch(dbVersion, dbVersionData);
+          // Build INSERT statement
+          const columns = Object.keys(rowWithDates).join(', ');
+          const values = Object.values(rowWithDates)
+            .map(value => {
+              if (value === null || value === undefined) return 'NULL';
+              if (typeof value === 'string') return `'${value.replace(/'/g, "''")}'`;
+              if (typeof value === 'number') return value;
+              if (typeof value === 'boolean') return value ? 'true' : 'false';
+              return `'${JSON.stringify(value)}'`;
+            })
+            .join(', ');
 
-  await insertBatch(appointments, appointmentsData);
+          await bridge.exec(`INSERT INTO ${tableName} (${columns}) VALUES (${values})`);
+        }
+      }
+    };
 
-  await insertBatch(appointmentTreatments, appointmentTreatmentsData);
-  await insertBatch(appointmentNotes, appointmentNotesData);
-  await insertBatch(clientNotes, clientNotesData);
-  await insertBatch(appointmentColours, appointmentColoursData);
+    // Insert in dependency order
+    await insertBatch('clients', clientsData);
+    await insertBatch('treatments', treatmentsData);
+    await insertBatch('colours', coloursData);
+    await insertBatch('settings', settingsData);
+    await insertBatch('db_version', dbVersionData);
+    await insertBatch('appointments', appointmentsData);
+    await insertBatch('appointment_treatments', appointmentTreatmentsData);
+    await insertBatch('appointment_notes', appointmentNotesData);
+    await insertBatch('client_notes', clientNotesData);
+    await insertBatch('appointment_colours', appointmentColoursData);
 
-  // Update sync timestamps before reload
-  await updateSyncTimestamps(targetTimestamp);
+    // 5. Update sync timestamps
+    await updateSyncTimestamps(cloudTimestamp);
 
-  window.location.reload();
+    // 6. Record audit trail
+    const durationMs = Date.now() - downloadStartTime.getTime();
+    await recordSyncAudit({
+      operation: 'download',
+      status: 'success',
+      recordsAffected: recordCount,
+      batchId: crypto.randomUUID()
+    });
+
+    console.log(`[TNR-INFO] Download completed successfully. ${recordCount} records processed in ${durationMs}ms`);
+
+    // 7. Reload the application
+    window.location.reload();
+
+    return true;
+  } catch (error) {
+    console.error('[TNR-ERROR] Download failed:', error);
+    await recordSyncAudit({
+      operation: 'download',
+      status: 'failed',
+      errorMessage: error instanceof Error ? error.message : 'Unknown error'
+    });
+    return false;
+  }
 }
 
+/**
+ * Updates sync timestamps in both local storage and Supabase.
+ * 
+ * ADR-024: Robust Sync Architecture — Change Log Based, Transaction Safe
+ * 
+ * @param targetTimestamp - Optional target timestamp (ISO string) to set.
+ *                         If provided, only updates local storage.
+ *                         If not provided, updates both local and cloud timestamps.
+ */
 export async function updateSyncTimestamps(targetTimestamp?: string) {
   const nowIso = new Date().toISOString();
   console.log(`[TNR-INFO] Updating sync timestamps. Target: ${targetTimestamp || 'NOW'}`);
@@ -327,7 +450,7 @@ export async function updateSyncTimestamps(targetTimestamp?: string) {
     console.log('[TNR-INFO] Local timestamp updated');
   }
 
-  // 2. Update Cloud
+  // 2. Update Cloud (only if no targetTimestamp provided)
   if (targetTimestamp) return;
 
   console.log('[TNR-INFO] Updating cloud timestamp...');

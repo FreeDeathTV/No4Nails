@@ -49,19 +49,51 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
     const hydrationPromise = (async () => {
       try {
-        const db = await getDb();
-        if (!db) return;
+        // Use bridge for database operations
+        const bridge = (window as any).dbBridge;
+        if (!bridge) return;
 
-        const result = await db.select().from(settingsSchema).limit(1);
+        // Initialize schema first
+        await bridge.initSchema();
 
-        if (result && result.length > 0) {
+        const result = await bridge.query('SELECT * FROM settings LIMIT 1');
+
+        if (result.rows && result.rows.length > 0) {
           set({
-            settings: { ...DEFAULT_SETTINGS, ...(result[0] as Settings) },
+            settings: { ...DEFAULT_SETTINGS, ...(result.rows[0] as Settings) },
             isHydrated: true,
           });
           logger.info('Settings: Hydrated from local PGlite');
         } else {
-          await db.insert(settingsSchema).values(DEFAULT_SETTINGS);
+          // Convert dates to ISO strings for SQL
+          const dataWithDates = {
+            ...DEFAULT_SETTINGS,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString()
+          };
+
+          // Build INSERT statement with proper array handling
+          const columns = Object.keys(dataWithDates).join(', ');
+          const values = Object.values(dataWithDates)
+            .map(value => {
+              if (value === null || value === undefined) return 'NULL';
+              if (Array.isArray(value)) {
+                // Convert array to PostgreSQL array format
+                const arrayString = `{${value.map(v => `"${v}"`).join(',')}}`;
+                return `'${arrayString}'`;
+              } else if (typeof value === 'string') {
+                return `'${value.replace(/'/g, "''")}'`;
+              } else if (typeof value === 'number') {
+                return value;
+              } else if (typeof value === 'boolean') {
+                return value ? 'true' : 'false';
+              } else {
+                return `'${JSON.stringify(value)}'`;
+              }
+            })
+            .join(', ');
+
+          await bridge.exec(`INSERT INTO settings (${columns}) VALUES (${values})`);
           triggerPostWriteSync();
           set({ isHydrated: true });
           logger.info('Settings: Seeded initial defaults to PGlite');
@@ -92,22 +124,17 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     try {
       console.log('[TNR-DEBUG] Settings store: saveSettings called with:', data);
       
-      // Add timeout to prevent hanging
-      const db = await Promise.race([
-        getDb(),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('DB init timeout')), 5000))
-      ]);
-      
-      if (!db) throw new Error('Database not initialized');
+      // Use bridge for database operations
+      const bridge = (window as any).dbBridge;
+      if (!bridge) throw new Error('Database bridge not available');
 
-      console.log('[TNR-DEBUG] Settings store: Database connection successful');
+      console.log('[TNR-DEBUG] Settings store: Database bridge connection successful');
       console.log('[TNR-DEBUG] Settings store: Checking for existing settings...');
 
-      const existing = await db.select().from(settingsSchema).limit(1);
+      const existingResult = await bridge.query('SELECT * FROM settings LIMIT 1');
+      console.log('[TNR-DEBUG] Settings store: Existing settings check completed, count:', existingResult.rows.length);
 
-      console.log('[TNR-DEBUG] Settings store: Existing settings check completed, count:', existing.length);
-
-      if (existing.length === 0) {
+      if (existingResult.rows.length === 0) {
         console.log('[TNR-DEBUG] Settings store: No existing settings, performing insert...');
         
         // Generate a stable ID for the settings record
@@ -135,10 +162,30 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         }
 
         console.log('[TNR-DEBUG] Settings store: Performing database insert...');
-        await db.insert(settingsSchema).values(dataWithId);
+        
+        // Convert dates to ISO strings for SQL
+        const dataWithDates = {
+          ...dataWithId,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        };
+
+        // Build INSERT statement
+        const columns = Object.keys(dataWithDates).join(', ');
+        const values = Object.values(dataWithDates)
+          .map(value => {
+            if (value === null || value === undefined) return 'NULL';
+            if (typeof value === 'string') return `'${value.replace(/'/g, "''")}'`;
+            if (typeof value === 'number') return value;
+            if (typeof value === 'boolean') return value ? 'true' : 'false';
+            return `'${JSON.stringify(value)}'`;
+          })
+          .join(', ');
+
+        await bridge.exec(`INSERT INTO settings (${columns}) VALUES (${values})`);
         console.log('[TNR-DEBUG] Settings store: Database insert completed successfully');
       } else {
-        const current = existing[0] as any;
+        const current = existingResult.rows[0] as any;
         console.log('[TNR-DEBUG] Settings store: Existing settings found, performing update...');
 
         // Record update mutation
@@ -163,14 +210,23 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         }
 
         console.log('[TNR-DEBUG] Settings store: Performing database update...');
-        await db
-          .update(settingsSchema)
-          .set({
-            ...data,
-            id: current.id,
-            updated_at: new Date(),
+        
+        // Build UPDATE statement with proper array handling
+        const setClause = Object.entries(data)
+          .map(([key, value]) => {
+            if (Array.isArray(value)) {
+              // Convert array to PostgreSQL array format
+              const arrayString = `{${value.map(v => `"${v}"`).join(',')}}`;
+              return `${key} = '${arrayString}'`;
+            } else if (typeof value === 'string') {
+              return `${key} = '${value.replace(/'/g, "''")}'`;
+            } else {
+              return `${key} = ${value}`;
+            }
           })
-          .where(eq(settingsSchema.id, current.id));
+          .join(', ');
+        
+        await bridge.exec(`UPDATE settings SET ${setClause}, updated_at = '${new Date().toISOString()}' WHERE id = '${current.id}'`);
         console.log('[TNR-DEBUG] Settings store: Database update completed successfully');
       }
 

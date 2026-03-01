@@ -1,16 +1,11 @@
 // Preload script for Electron context isolation
 // This runs in the renderer process but with access to Node.js APIs
-// Currently empty but available for future IPC communication needs
+// Exposes dbBridge for database operations
 
-import { ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer } from 'electron';
 
-// Example: You can add IPC listeners here if needed in the future
-// ipcRenderer.on('channel-name', (event, args) => {
-//   console.log(args);
-// });
-
-export const electron = {
-  // Expose safe IPC methods to the renderer
-  // Example:
-  // onCheckForUpdates: (callback: () => void) => ipcRenderer.on('check-for-updates', callback),
-};
+  contextBridge.exposeInMainWorld('dbBridge', {
+    query: (sql: string) => ipcRenderer.invoke('db:query', sql),
+    exec: (sql: string) => ipcRenderer.invoke('db:exec', sql),
+    initSchema: () => ipcRenderer.invoke('db:init-schema'),
+  });

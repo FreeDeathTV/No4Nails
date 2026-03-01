@@ -56,28 +56,32 @@ export function DebugDbTest() {
     try {
       console.log('[TNR-DEBUG] Starting direct database test...');
       
-      const { getDb } = await import('@/db');
-      const db = await getDb();
-      
-      if (!db) {
-        throw new Error('Database not available');
+      // Use bridge for direct database operations
+      const bridge = (window as any).dbBridge;
+      if (!bridge) {
+        throw new Error('Database bridge not available');
       }
 
-      console.log('[TNR-DEBUG] Database connection successful');
+      console.log('[TNR-DEBUG] Database bridge available');
       
-      // Test a simple insert without mutation tracking
+      // Test a simple insert using raw SQL
       const testData = {
         name: clientName || 'Direct Test Client',
         initials: clientInitials || 'DTC',
         phone: '07123456789',
         notes: 'Direct database test',
         preferred_rebooking_interval_weeks: 4,
-        created_at: new Date(),
-        updated_at: new Date(),
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
 
       console.log('[TNR-DEBUG] Attempting direct insert...');
-      await db.insert(clients).values(testData);
+      const insertSql = `
+        INSERT INTO clients (name, initials, phone, notes, preferred_rebooking_interval_weeks, created_at, updated_at)
+        VALUES ('${testData.name}', '${testData.initials}', '${testData.phone}', '${testData.notes}', ${testData.preferred_rebooking_interval_weeks}, '${testData.created_at}', '${testData.updated_at}')
+      `;
+      
+      await bridge.exec(insertSql);
       console.log('[TNR-DEBUG] Direct insert completed successfully');
       
       setTestResult('✅ Direct database test PASSED! Database operations work.');

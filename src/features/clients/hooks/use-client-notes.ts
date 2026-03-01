@@ -24,32 +24,35 @@ export function useClientNotes(clientId?: string | null): ClientNotesState {
     }
 
     setIsLoading(true);
-    const db = await getDb();
-    if (!db) {
+    
+    // Use bridge for database operations
+    const bridge = (window as any).dbBridge;
+    if (!bridge) {
+      console.error('Database bridge not available');
       setIsLoading(false);
       return;
     }
 
     try {
-      const rows = await db
-        .select({
-          id: clientNotes.id,
-          client_id: clientNotes.client_id,
-          appointment_id: clientNotes.appointment_id,
-          tag: clientNotes.tag,
-          note: clientNotes.note,
-          created_at: clientNotes.created_at,
-          updated_at: clientNotes.updated_at,
-          appointment_start_time: appointments.start_time,
-          treatment_name: treatments.name,
-        })
-        .from(clientNotes)
-        .leftJoin(appointments, eq(clientNotes.appointment_id, appointments.id))
-        .leftJoin(treatments, eq(appointments.treatment_id, treatments.id))
-        .where(eq(clientNotes.client_id, clientId))
-        .orderBy(desc(clientNotes.created_at));
+      const result = await bridge.query(`
+        SELECT 
+          cn.id,
+          cn.client_id,
+          cn.appointment_id,
+          cn.tag,
+          cn.note,
+          cn.created_at,
+          cn.updated_at,
+          a.start_time as appointment_start_time,
+          t.name as treatment_name
+        FROM client_notes cn
+        LEFT JOIN appointments a ON cn.appointment_id = a.id
+        LEFT JOIN treatments t ON a.treatment_id = t.id
+        WHERE cn.client_id = '${clientId}'
+        ORDER BY cn.created_at DESC
+      `);
 
-      setNotes(rows as ClientNote[]);
+      setNotes(result.rows as ClientNote[]);
     } catch (error) {
       logger.error('Client notes fetch error', { error });
     } finally {
@@ -67,32 +70,35 @@ export function useClientNotes(clientId?: string | null): ClientNotesState {
 
     const guardedLoad = async () => {
       setIsLoading(true);
-      const db = await getDb();
-      if (!db) {
+      
+      // Use bridge for database operations
+      const bridge = (window as any).dbBridge;
+      if (!bridge) {
+        console.error('Database bridge not available');
         setIsLoading(false);
         return;
       }
 
       try {
-        const rows = await db
-          .select({
-            id: clientNotes.id,
-            client_id: clientNotes.client_id,
-            appointment_id: clientNotes.appointment_id,
-            tag: clientNotes.tag,
-            note: clientNotes.note,
-            created_at: clientNotes.created_at,
-            updated_at: clientNotes.updated_at,
-            appointment_start_time: appointments.start_time,
-            treatment_name: treatments.name,
-          })
-          .from(clientNotes)
-          .leftJoin(appointments, eq(clientNotes.appointment_id, appointments.id))
-          .leftJoin(treatments, eq(appointments.treatment_id, treatments.id))
-          .where(eq(clientNotes.client_id, clientId))
-          .orderBy(desc(clientNotes.created_at));
+        const result = await bridge.query(`
+          SELECT 
+            cn.id,
+            cn.client_id,
+            cn.appointment_id,
+            cn.tag,
+            cn.note,
+            cn.created_at,
+            cn.updated_at,
+            a.start_time as appointment_start_time,
+            t.name as treatment_name
+          FROM client_notes cn
+          LEFT JOIN appointments a ON cn.appointment_id = a.id
+          LEFT JOIN treatments t ON a.treatment_id = t.id
+          WHERE cn.client_id = '${clientId}'
+          ORDER BY cn.created_at DESC
+        `);
 
-        if (isActive) setNotes(rows as ClientNote[]);
+        if (isActive) setNotes(result.rows as ClientNote[]);
       } catch (error) {
         logger.error('Client notes fetch error', { error });
       } finally {

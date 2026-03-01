@@ -39,53 +39,55 @@ export const useCalendarStore = create<CalendarState>()(
     fetchAppointments: async () => {
       set({ isLoading: true });
 
-      const db = await getDb();
-      if (!db) {
+      // Use bridge for database operations
+      const bridge = (window as any).dbBridge;
+      if (!bridge) {
+        console.error('Database bridge not available');
         set({ isLoading: false });
         return;
       }
 
       try {
-        const result = await db
-          .select({
-            id: appointmentsSchema.id,
-            start_time: appointmentsSchema.start_time,
-            status: appointmentsSchema.status,
-            is_personal: appointmentsSchema.is_personal,
-            is_all_day: appointmentsSchema.is_all_day,
-            personal_title: appointmentsSchema.personal_title,
-            buffer_duration_minutes: appointmentsSchema.buffer_duration_minutes,
-            medical_notes_acknowledged_at: appointmentsSchema.medical_notes_acknowledged_at,
-            notes: appointmentsSchema.notes,
-            stripe_payment_intent_id: appointmentsSchema.stripe_payment_intent_id,
-            created_at: appointmentsSchema.created_at,
-            updated_at: appointmentsSchema.updated_at,
-            client_id: appointmentsSchema.client_id,
-            treatment_id: appointmentsSchema.treatment_id,
-            client: {
-              id: clientsSchema.id,
-              name: clientsSchema.name,
-              initials: clientsSchema.initials,
-            },
-          treatment: {
-            id: treatmentsSchema.id,
-            name: treatmentsSchema.name,
-            shorthand: treatmentsSchema.shorthand,
-            service_duration_minutes: treatmentsSchema.service_duration_minutes,
-            price_default: treatmentsSchema.price_default,
-          },
-          })
-          .from(appointmentsSchema)
-          .leftJoin(clientsSchema, eq(appointmentsSchema.client_id, clientsSchema.id))
-          .leftJoin(treatmentsSchema, eq(appointmentsSchema.treatment_id, treatmentsSchema.id));
-        
-        // Fetch all appointment treatments for duration calculation
-        const treatmentsResult = await db.select().from(appointmentTreatmentsSchema);
+        // Fetch appointments with client and treatment data
+        const appointmentsResult = await bridge.query(`
+          SELECT 
+            a.id,
+            a.start_time,
+            a.is_personal,
+            a.is_all_day,
+            a.personal_title,
+            a.buffer_duration_minutes,
+            a.medical_notes_acknowledged_at,
+            a.notes,
+            a.stripe_payment_intent_id,
+            a.created_at,
+            a.updated_at,
+            a.client_id,
+            a.treatment_id,
+            c.id as client_id,
+            c.name as client_name,
+            c.initials as client_initials,
+            t.id as treatment_id,
+            t.name as treatment_name,
+            t.shorthand as treatment_shorthand,
+            t.service_duration_minutes as treatment_service_duration_minutes,
+            t.price_default as treatment_price_default
+          FROM appointments a
+          LEFT JOIN clients c ON a.client_id = c.id
+          LEFT JOIN treatments t ON a.treatment_id = t.id
+          ORDER BY a.start_time
+        `);
 
-        const bookingsWithDetails = result.map(booking => {
-            const appTreatments = treatmentsResult.filter(t => t.appointment_id === booking.id);
-            const totalDuration = appTreatments.reduce((acc, t) => acc + t.duration_minutes, 0);
-            const totalPrice = appTreatments.reduce((acc, t) => acc + Number(t.price), 0);
+        // Fetch all appointment treatments for duration calculation
+        const treatmentsResult = await bridge.query(`
+          SELECT * FROM appointment_treatments
+          ORDER BY appointment_id, added_at
+        `);
+
+        const bookingsWithDetails = appointmentsResult.rows.map((booking: any) => {
+            const appTreatments = treatmentsResult.rows.filter((t: any) => t.appointment_id === booking.id);
+            const totalDuration = appTreatments.reduce((acc: number, t: any) => acc + t.duration_minutes, 0);
+            const totalPrice = appTreatments.reduce((acc: number, t: any) => acc + Number(t.price), 0);
 
             const hasStartTime = !!booking.start_time;
             const startTime = hasStartTime ? new Date(booking.start_time as Date) : null;
@@ -100,10 +102,10 @@ export const useCalendarStore = create<CalendarState>()(
               total_duration_minutes: totalDuration,
               total_price: totalPrice,
               service_duration_minutes: totalDuration,
-              treatments: appTreatments.map(t => ({ ...t, status: t.status as any })),
+              treatments: appTreatments.map((t: any) => ({ ...t, status: t.status as any })),
               // Legacy fields
-              treatment_name: booking.treatment?.name || '',
-              treatment_shorthand: booking.treatment?.shorthand || '',
+              treatment_name: booking.treatment_name || '',
+              treatment_shorthand: booking.treatment_shorthand || '',
             };
         });
         

@@ -63,45 +63,43 @@ export function useClientHistory(clientId?: string | null): ClientHistoryState {
 
     const load = async () => {
       setIsLoading(true);
-      const db = await getDb();
-      if (!db) {
+      
+      // Use bridge for database operations
+      const bridge = (window as any).dbBridge;
+      if (!bridge) {
+        console.error('Database bridge not available');
         setIsLoading(false);
         return;
       }
 
       try {
-        // const mainColour = alias(colours, 'main_colour'); // REMOVE: Legacy main colour join
-
-        const rows = await db
-          .select({
-            appointment_id: appointments.id,
-            start_time: appointments.start_time,
-            // end_time: appointments.end_time, // REMOVE: Computed
-            status: appointments.status,
-            buffer_duration_minutes: appointments.buffer_duration_minutes, // ADD: For computation
-            treatment_id: treatments.id,
-            treatment_name: treatments.name,
-            treatment_shorthand: treatments.shorthand,
-            // Legacy/Accent Colours
-            colour_id: colours.id,
-            colour_brand: colours.brand,
-            colour_code: colours.code,
-            colour_name: colours.name,
-            colour_type: colours.type,
-            used_as: appointmentColours.used_as,
-            // Main Colour (New) - REMOVED
-          })
-          .from(appointments)
-          .leftJoin(treatments, eq(appointments.treatment_id, treatments.id))
-          // .leftJoin(mainColour, eq(appointments.colour_id, mainColour.id)) // REMOVE
-          .leftJoin(appointmentColours, eq(appointments.id, appointmentColours.appointment_id))
-          .leftJoin(colours, eq(appointmentColours.colour_id, colours.id))
-          .where(eq(appointments.client_id, clientId))
-          .orderBy(desc(appointments.start_time));
+        // Fetch appointments with treatments and colours
+        const appointmentsResult = await bridge.query(`
+          SELECT 
+            a.id as appointment_id,
+            a.start_time,
+            a.status,
+            a.buffer_duration_minutes,
+            t.id as treatment_id,
+            t.name as treatment_name,
+            t.shorthand as treatment_shorthand,
+            c.id as colour_id,
+            c.brand as colour_brand,
+            c.code as colour_code,
+            c.name as colour_name,
+            c.type as colour_type,
+            ac.used_as
+          FROM appointments a
+          LEFT JOIN treatments t ON a.treatment_id = t.id
+          LEFT JOIN appointment_colours ac ON a.id = ac.appointment_id
+          LEFT JOIN colours c ON ac.colour_id = c.id
+          WHERE a.client_id = '${clientId}'
+          ORDER BY a.start_time DESC
+        `);
 
         const byId = new Map<string, ClientVisit>();
 
-        rows.forEach((row) => {
+        appointmentsResult.rows.forEach((row: any) => {
           if (!row.start_time) {
             return;
           }
@@ -153,19 +151,19 @@ export function useClientHistory(clientId?: string | null): ClientHistoryState {
         const appointmentIds = Array.from(byId.keys());
         if (appointmentIds.length > 0) {
           // Fetch Notes
-          const noteRows = await db
-            .select({
-              id: appointmentNotes.id,
-              appointment_id: appointmentNotes.appointment_id,
-              tag: appointmentNotes.tag,
-              note: appointmentNotes.note,
-              created_at: appointmentNotes.created_at,
-            })
-            .from(appointmentNotes)
-            .where(inArray(appointmentNotes.appointment_id, appointmentIds))
-            .orderBy(desc(appointmentNotes.created_at));
+          const notesResult = await bridge.query(`
+            SELECT 
+              id,
+              appointment_id,
+              tag,
+              note,
+              created_at
+            FROM appointment_notes
+            WHERE appointment_id = ANY('${JSON.stringify(appointmentIds)}')
+            ORDER BY created_at DESC
+          `);
 
-          noteRows.forEach((note) => {
+          notesResult.rows.forEach((note: any) => {
             const visit = byId.get(note.appointment_id);
             if (visit) {
               visit.appointment_notes.push({
@@ -181,19 +179,19 @@ export function useClientHistory(clientId?: string | null): ClientHistoryState {
           });
 
           // Fetch Treatments
-          const treatmentRows = await db
-            .select({
-              id: appointmentTreatments.id,
-              appointment_id: appointmentTreatments.appointment_id,
-              treatment_id: appointmentTreatments.treatment_id,
-              name: appointmentTreatments.name,
-              price: appointmentTreatments.price,
-              duration_minutes: appointmentTreatments.duration_minutes,
-            })
-            .from(appointmentTreatments)
-            .where(inArray(appointmentTreatments.appointment_id, appointmentIds));
+          const treatmentsResult = await bridge.query(`
+            SELECT 
+              id,
+              appointment_id,
+              treatment_id,
+              name,
+              price,
+              duration_minutes
+            FROM appointment_treatments
+            WHERE appointment_id = ANY('${JSON.stringify(appointmentIds)}')
+          `);
 
-          treatmentRows.forEach((t) => {
+          treatmentsResult.rows.forEach((t: any) => {
             const visit = byId.get(t.appointment_id);
             if (visit) {
               visit.treatments.push({

@@ -20,29 +20,32 @@ export function MinimalDbTest() {
     try {
       console.log('[TNR-MINIMAL] Starting minimal database test...');
       
-      // Import database directly
-      const { getDb } = await import('@/db');
-      const db = await getDb();
-      
-      if (!db) {
-        throw new Error('Database connection failed');
+      // Use bridge for database operations
+      const bridge = (window as any).dbBridge;
+      if (!bridge) {
+        throw new Error('Database bridge not available');
       }
 
-      console.log('[TNR-MINIMAL] Database connected, attempting insert...');
+      console.log('[TNR-MINIMAL] Database bridge available, attempting insert...');
       
-      // Test direct insert without any mutation tracking
+      // Test direct insert using raw SQL
       const testClient = {
         name: 'Minimal Test Client',
         initials: 'MTC',
         phone: '07123456789',
         notes: 'Minimal database test - no mutation tracking',
         preferred_rebooking_interval_weeks: 4,
-        created_at: new Date(),
-        updated_at: new Date(),
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
 
-      // Direct insert without any mutation tracking
-      await db.insert(clients).values(testClient);
+      // Direct insert using raw SQL
+      const insertSql = `
+        INSERT INTO clients (name, initials, phone, notes, preferred_rebooking_interval_weeks, created_at, updated_at)
+        VALUES ('${testClient.name}', '${testClient.initials}', '${testClient.phone}', '${testClient.notes}', ${testClient.preferred_rebooking_interval_weeks}, '${testClient.created_at}', '${testClient.updated_at}')
+      `;
+      
+      await bridge.exec(insertSql);
       
       console.log('[TNR-MINIMAL] Direct insert successful!');
       setTestResult('✅ Direct database insert successful!');
@@ -62,28 +65,32 @@ export function MinimalDbTest() {
     try {
       console.log('[TNR-MINIMAL] Starting settings test...');
       
-      const { getDb } = await import('@/db');
-      const db = await getDb();
-      
-      if (!db) {
-        throw new Error('Database connection failed');
+      // Use bridge for database operations
+      const bridge = (window as any).dbBridge;
+      if (!bridge) {
+        throw new Error('Database bridge not available');
       }
 
-      console.log('[TNR-MINIMAL] Database connected, attempting settings insert...');
+      console.log('[TNR-MINIMAL] Database bridge available, attempting settings insert...');
       
-      // Test settings insert
+      // Test settings insert using raw SQL
       const testSettings = {
         opening_time: '09:00',
         closing_time: '17:00',
         working_days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
         default_buffer: 15,
         note_tags: ['general', 'medical', 'tip'],
-        created_at: new Date(),
-        updated_at: new Date(),
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
 
-      // Direct insert without any mutation tracking
-      await db.insert(settings).values(testSettings);
+      // Direct insert using raw SQL
+      const insertSql = `
+        INSERT INTO settings (opening_time, closing_time, working_days, default_buffer, note_tags, created_at, updated_at)
+        VALUES ('${testSettings.opening_time}', '${testSettings.closing_time}', '${JSON.stringify(testSettings.working_days)}', ${testSettings.default_buffer}, '${JSON.stringify(testSettings.note_tags)}', '${testSettings.created_at}', '${testSettings.updated_at}')
+      `;
+      
+      await bridge.exec(insertSql);
       
       console.log('[TNR-MINIMAL] Settings insert successful!');
       setTestResult('✅ Settings insert successful!');
@@ -103,25 +110,24 @@ export function MinimalDbTest() {
     try {
       console.log('[TNR-MINIMAL] Starting query test...');
       
-      const { getDb } = await import('@/db');
-      const db = await getDb();
-      
-      if (!db) {
-        throw new Error('Database connection failed');
+      // Use bridge for database operations
+      const bridge = (window as any).dbBridge;
+      if (!bridge) {
+        throw new Error('Database bridge not available');
       }
 
-      console.log('[TNR-MINIMAL] Database connected, attempting query...');
+      console.log('[TNR-MINIMAL] Database bridge available, attempting query...');
       
-      // Test query
-      const clientsResult = await db.select().from(clients).limit(5);
-      const settingsResult = await db.select().from(settings).limit(5);
+      // Test query using raw SQL
+      const clientsResult = await bridge.query('SELECT COUNT(*) as count FROM clients');
+      const settingsResult = await bridge.query('SELECT COUNT(*) as count FROM settings');
       
       console.log('[TNR-MINIMAL] Query successful!', {
-        clientsCount: clientsResult.length,
-        settingsCount: settingsResult.length
+        clientsCount: clientsResult.rows[0]?.count,
+        settingsCount: settingsResult.rows[0]?.count
       });
       
-      setTestResult(`✅ Query successful! Clients: ${clientsResult.length}, Settings: ${settingsResult.length}`);
+      setTestResult(`✅ Query successful! Clients: ${clientsResult.rows[0]?.count}, Settings: ${settingsResult.rows[0]?.count}`);
       
     } catch (error) {
       console.error('[TNR-MINIMAL] Query failed:', error);

@@ -34,22 +34,32 @@ export function BookingDetailsPanel({ appointment, onClose }: BookingDetailsPane
   }, [appointment.id]);
 
   const fetchAppointmentDetails = async () => {
-    const db = await getDb();
-    if (!db) return;
+    // Use bridge for database operations
+    const bridge = (window as any).dbBridge;
+    if (!bridge) {
+      console.error('Database bridge not available');
+      setIsLoading(false);
+      return;
+    }
 
     try {
-      const treatmentsData = await db.query.appointmentTreatments.findMany({
-        where: (appointmentTreatments, { eq }) => eq(appointmentTreatments.appointment_id, appointment.id),
-      });
-      setAppointmentTreatments(treatmentsData);
+      // Fetch treatments using raw SQL
+      const treatmentsResult = await bridge.query(`
+        SELECT at.*, t.name, t.duration_minutes
+        FROM appointment_treatments at
+        JOIN treatments t ON at.treatment_id = t.id
+        WHERE at.appointment_id = '${appointment.id}'
+      `);
+      setAppointmentTreatments(treatmentsResult.rows);
 
-      const coloursData = await db.query.appointmentColours.findMany({
-        where: (appointmentColours, { eq }) => eq(appointmentColours.appointment_id, appointment.id),
-        with: {
-          colour: true,
-        },
-      });
-      setAppointmentColoursData(coloursData);
+      // Fetch colours using raw SQL
+      const coloursResult = await bridge.query(`
+        SELECT ac.*, c.name as colour_name, c.type as colour_type
+        FROM appointment_colours ac
+        JOIN colours c ON ac.colour_id = c.id
+        WHERE ac.appointment_id = '${appointment.id}'
+      `);
+      setAppointmentColoursData(coloursResult.rows);
     } catch (error) {
       console.error('Failed to fetch appointment details:', error);
     } finally {
