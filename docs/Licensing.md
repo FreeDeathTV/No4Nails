@@ -1,3 +1,5 @@
+> **Not in use.** The licence screen was removed on 26 December 2026. It never worked, and nothing in the app needs a licence. Kept only as a record of the earlier idea.
+
 Licensing & Activation – The Nail Room at No4 Booking System
 Version 2.5 — Local‑First, Offline‑Verified, Zero‑Backend
 The app is distributed as a free, fully functional Progressive Web App with a generous Demo Mode.

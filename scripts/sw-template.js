@@ -40,3 +40,28 @@ self.addEventListener('fetch', (event) => {
     })
   );
 });
+
+// Alerts arrive with no words in them (postbox/alerts.ts), so the wording lives here.
+self.addEventListener('push', (event) => {
+  event.waitUntil(
+    self.registration.showNotification('Booking request', {
+      body: 'A client is waiting for your answer. Tap to open.',
+      icon: '/icons/icon-192.png',
+      tag: 'booking-request', // several at once show as one
+      renotify: true,
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windows) => {
+      // Never open a second window: only one may hold the diary.
+      const app = windows.find((w) => !new URL(w.url).pathname.startsWith('/book/'));
+      if (!app) return self.clients.openWindow('/bookings/');
+      await app.focus();
+      app.postMessage('show-requests');
+    })
+  );
+});

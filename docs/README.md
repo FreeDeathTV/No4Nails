@@ -242,7 +242,6 @@ Code
 /bookings → Bookings (future)
 /budget → Budget
 /settings → Settings
-/settings/licensing → Licensing
 No header
 
 No bottom tab bar

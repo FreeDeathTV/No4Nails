@@ -400,4 +400,5 @@ export const onlineBooking = pgTable('online_booking', {
   shop_name: text('shop_name').notNull(),
   notice_minutes: integer('notice_minutes').notNull(),
   weeks_ahead: integer('weeks_ahead').notNull(),
+  contact: text('contact').default('').notNull(),
 });

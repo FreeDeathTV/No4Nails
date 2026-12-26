@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BookOpen, Calendar, Ellipsis, Settings, ShieldCheck, Sparkles, Users, Wallet } from 'lucide-react';
+import { BookOpen, Calendar, Ellipsis, Settings, Sparkles, Users, Wallet } from 'lucide-react';
 import { cn } from '@/lib/utils/cn';
 
 const TABS = [
@@ -16,7 +16,6 @@ const TABS = [
 const MORE = [
   { name: 'Budget', href: '/budget', icon: Wallet },
   { name: 'Settings', href: '/settings', icon: Settings },
-  { name: 'Licence', href: '/settings/licensing', icon: ShieldCheck },
 ];
 
 /** Phone navigation (ADR-027). Tablets and computers use AppSidebar. */

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { BookOpen, Search, Filter, Calendar } from 'lucide-react';
+import { BookOpen, Search, Calendar } from 'lucide-react';
 
 import { useCalendarStore } from '@/stores/calendar-store';
 import { useBookingStore } from '@/stores/booking-store';
@@ -92,10 +92,6 @@ export default function BookingsPage() {
               className="w-full pl-12 pr-4 py-4 bg-neutral-50 border border-neutral-200 rounded-2xl focus:ring-2 focus:ring-rose-400/20 font-medium transition-all outline-none"
             />
           </div>
-
-          <button className="p-4 rounded-2xl border border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50 transition-all active:scale-95">
-            <Filter size={20} />
-          </button>
         </div>
 
         {/* BOOKINGS LIST */}

@@ -161,6 +161,7 @@ export const SCHEMA_SQL = `
     notice_minutes INTEGER NOT NULL,
     weeks_ahead INTEGER NOT NULL
   );
+  ALTER TABLE online_booking ADD COLUMN IF NOT EXISTS contact TEXT DEFAULT '' NOT NULL;
 
   -- status uses appointment_treatment_status (NOT booking_status).
   -- Tracks service-delivery state per treatment line, not payment/approval.

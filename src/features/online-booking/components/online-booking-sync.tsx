@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useCalendarStore } from '@/stores/calendar-store';
 import { useOnlineBookingStore } from '@/stores/online-booking-store';
 import { useSettingsStore } from '@/stores/settings-store';
@@ -13,12 +13,24 @@ const EVERY = 45_000;
 /** Keeps free times up to date and collects requests while the app is on screen. */
 export function OnlineBookingSync() {
   const pathname = usePathname();
+  const router = useRouter();
   const isOn = useOnlineBookingStore((state) => state.config !== null);
   const count = useOnlineBookingStore((state) => state.requests.length);
 
   useEffect(() => {
     useOnlineBookingStore.getState().load();
   }, []);
+
+  // She tapped an alert while the app was already open.
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      if (event.data !== 'show-requests') return;
+      router.push('/bookings/');
+      useOnlineBookingStore.getState().sync();
+    };
+    navigator.serviceWorker?.addEventListener('message', handleMessage);
+    return () => navigator.serviceWorker?.removeEventListener('message', handleMessage);
+  }, [router]);
 
   useEffect(() => {
     if (!isOn) return;

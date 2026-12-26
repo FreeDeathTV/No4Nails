@@ -104,7 +104,7 @@ Client cancelled; slot released.
 
 **5\. Allowed Routes (Technician & Portal)**
 
--   **Tech:** /, /bookings, /clients, /treatments, /budget, /settings, /settings/licensing.
+-   **Tech:** /, /bookings, /clients, /treatments, /budget, /settings.
 -   **Portal:** /portal/login, /portal/availability, /portal/book, /portal/appointments, /portal/account.
 
 **6\. Allowed Data Model Entities & Fields**

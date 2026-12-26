@@ -99,7 +99,6 @@ Route	Page File	Purpose
 /treatments	app/treatments/page.tsx	Treatment Catalog
 /budget	app/budget/page.tsx	Revenue & Budgeting
 /settings	app/settings/page.tsx	App Configuration
-/settings/licensing	app/settings/licensing/page.tsx	Licensing & Activation
 Rules
 No additional routes may be added without ADR approval
 
@@ -251,4 +250,4 @@ STOP ALL DEVELOPMENT
 Enter Schema/Navigation Realignment Mode (Master Alignment Protocol v2.3).
 
 6. Phones
-On phones the sidebar is replaced by a bottom tab bar (ADR 027): Calendar, Bookings, Clients, Treatments, and More for Budget, Settings and Licence.
+On phones the sidebar is replaced by a bottom tab bar (ADR 027): Calendar, Bookings, Clients, Treatments, and More for Budget and Settings.

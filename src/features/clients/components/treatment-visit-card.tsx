@@ -47,6 +47,7 @@ export function TreatmentVisitCard({ visit, onClose }: TreatmentVisitCardProps) 
   const [editTreatmentData, setEditTreatmentData] = useState({ price: '', duration: 0 });
   
   const [isSaving, setIsSaving] = useState(false);
+  const [treatmentProblem, setTreatmentProblem] = useState<string | null>(null);
   const [treatmentToRemove, setTreatmentToRemove] = useState<{ id: string; name: string } | null>(null);
 
   useEffect(() => {
@@ -161,17 +162,19 @@ export function TreatmentVisitCard({ visit, onClose }: TreatmentVisitCardProps) 
       await addTreatmentToAppointment(visit.id, treatmentId);
       setIsAddingTreatment(false);
     } catch (error) {
-      console.error('Failed to add treatment', error);
+      setTreatmentProblem((error as Error).message);
     }
   };
 
   const startEditingTreatment = (t: any) => {
+    setTreatmentProblem(null);
     setEditingTreatmentId(t.id);
     setEditTreatmentData({ price: (Number(t.price) / 100).toFixed(2), duration: t.duration_minutes });
   };
 
   const saveEditedTreatment = async (id: string) => {
     if (Number.isNaN(Number(editTreatmentData.price))) return;
+    setTreatmentProblem(null);
     setIsSaving(true);
     try {
       await updateAppointmentTreatment(id, {
@@ -180,7 +183,7 @@ export function TreatmentVisitCard({ visit, onClose }: TreatmentVisitCardProps) 
       });
       setEditingTreatmentId(null);
     } catch (error) {
-      console.error('Failed to update treatment', error);
+      setTreatmentProblem((error as Error).message);
     } finally {
       setIsSaving(false);
     }
@@ -216,10 +219,10 @@ export function TreatmentVisitCard({ visit, onClose }: TreatmentVisitCardProps) 
           ref={cardRef}
           className="sheet w-full max-w-2xl bg-white rounded-[2.5rem] border border-neutral-200 shadow-2xl overflow-hidden"
         >
-        <div className="p-8 phone:p-5 bg-neutral-50 border-b border-neutral-200 relative">
+        <div className="p-8 phone:p-5 phone:pt-16 bg-neutral-50 border-b border-neutral-200 relative">
           <button
             onClick={onClose}
-            className="absolute top-6 right-6 p-2 rounded-full bg-white shadow-sm text-neutral-500 hover:text-rose-500 transition-colors"
+            className="absolute top-6 right-6 phone:right-4 phone:top-3 p-2 phone:p-3 rounded-full bg-white shadow-sm text-neutral-500 hover:text-rose-500 transition-colors"
             aria-label="Close treatment details"
           >
             <X size={18} />
@@ -239,7 +242,8 @@ export function TreatmentVisitCard({ visit, onClose }: TreatmentVisitCardProps) 
                           <div className="flex items-center gap-2">
                             <button 
                               onClick={() => startEditingTreatment(t)}
-                              className="p-1 text-neutral-400 hover:text-rose-500"
+                              aria-label={`Edit ${t.name}`}
+                              className="p-3 text-neutral-400 hover:text-rose-500"
                             >
                               <Edit2 size={14} />
                             </button>
@@ -267,6 +271,7 @@ export function TreatmentVisitCard({ visit, onClose }: TreatmentVisitCardProps) 
                             <div className="flex-1 space-y-1">
                               <label className="text-[10px] font-black uppercase text-neutral-400">Mins</label>
                               <input 
+                                aria-label="Minutes"
                                 type="number" 
                                 value={editTreatmentData.duration} 
                                 onChange={e => setEditTreatmentData({...editTreatmentData, duration: Number(e.target.value)})}
@@ -282,6 +287,7 @@ export function TreatmentVisitCard({ visit, onClose }: TreatmentVisitCardProps) 
                               </button>
                               <button 
                                 onClick={() => saveEditedTreatment(t.id)}
+                                aria-label="Save treatment"
                                 className="p-1.5 bg-rose-500 text-white rounded-lg hover:bg-rose-600"
                               >
                                 <Save size={14} />
@@ -293,6 +299,11 @@ export function TreatmentVisitCard({ visit, onClose }: TreatmentVisitCardProps) 
                     ))}
                   </div>
                   
+                  {treatmentProblem && (
+                    <p role="alert" className="text-base font-bold text-red-700">
+                      {treatmentProblem}
+                    </p>
+                  )}
                   {isAddingTreatment ? (
                     <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200">
                       <div className="flex items-center justify-between mb-2">
@@ -328,15 +339,16 @@ export function TreatmentVisitCard({ visit, onClose }: TreatmentVisitCardProps) 
                   </button>
                 </div>
               ) : (
-                <div className="group relative">
-                   <h3 className="text-3xl font-black italic uppercase tracking-tighter text-neutral-900 mt-2">
-                    {displayTreatments.map(t => t.name).join(' + ') || 'Custom Session'}
+                <div>
+                  <h3 className="mt-2 text-3xl font-black uppercase italic tracking-tighter text-neutral-900">
+                    {displayTreatments.map((t) => t.name).join(' + ') || 'Custom Session'}
                   </h3>
                   <button
+                    type="button"
                     onClick={() => setIsEditingTreatments(true)}
-                    className="opacity-0 group-hover:opacity-100 absolute -right-6 top-1/2 -translate-y-1/2 p-1 text-neutral-300 hover:text-rose-500 transition-all"
+                    className="flex min-h-[2.75rem] items-center gap-2 text-base font-bold text-neutral-700 underline"
                   >
-                    <Edit2 size={12} />
+                    <Edit2 size={14} /> Edit treatments
                   </button>
                 </div>
               )}
@@ -440,6 +452,9 @@ export function TreatmentVisitCard({ visit, onClose }: TreatmentVisitCardProps) 
             <p className="text-[10px] font-black uppercase tracking-[0.3em] text-rose-400">
               Treatment Notes
             </p>
+            {visit.booking_notes && (
+              <p className="whitespace-pre-wrap text-base font-semibold leading-relaxed text-neutral-800">{visit.booking_notes}</p>
+            )}
             {hasNotes ? (
               <div className="space-y-3">
                 {visit.appointment_notes.map((note) => (
@@ -504,7 +519,7 @@ export function TreatmentVisitCard({ visit, onClose }: TreatmentVisitCardProps) 
                   </div>
                 ))}
               </div>
-            ) : (
+            ) : visit.booking_notes ? null : (
               <p className="text-sm font-semibold text-neutral-400 italic">
                 No notes recorded for this session.
               </p>

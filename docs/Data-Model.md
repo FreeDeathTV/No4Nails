@@ -71,6 +71,7 @@ owner_secret	text	Proves to the postbox that this is her page
 shop_name	text	Shown to clients
 notice_minutes	int	Least warning before a visit
 weeks_ahead	int	How far ahead clients can book
+contact	text	Shown to clients, for questions and privacy requests
 
 Table: appointment_notes
 Field	Type

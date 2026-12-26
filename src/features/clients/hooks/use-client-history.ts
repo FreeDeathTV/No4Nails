@@ -21,6 +21,8 @@ export interface ClientVisit {
   end_time: Date | string;
   status: string;
   notes: string | null;
+  /** What she wrote on the booking itself. */
+  booking_notes: string | null;
   appointment_notes: {
     id: string;
     tag: string;
@@ -75,6 +77,7 @@ export function useClientHistory(clientId?: string | null): ClientHistoryState {
             a.start_time,
             a.booking_status AS status,
             a.buffer_duration_minutes,
+            a.notes,
             t.id as treatment_id,
             t.name as treatment_name,
             t.shorthand as treatment_shorthand,
@@ -110,7 +113,8 @@ export function useClientHistory(clientId?: string | null): ClientHistoryState {
               start_time: row.start_time as Date | string,
               end_time: addMinutes(start, buffer),
               status: row.status,
-              notes: null,
+              notes: row.notes ?? null,
+              booking_notes: row.notes ?? null,
               appointment_notes: [],
               treatment: row.treatment_id
                 ? {

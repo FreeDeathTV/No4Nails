@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { POSTBOX_URL, PostboxError } from '@/features/online-booking/utils/postbox-client';
+import { AlertSwitch } from '@/features/online-booking/components/alert-switch';
+import { turnAlertsOff } from '@/features/online-booking/utils/alerts';
 import { logger } from '@/lib/logger';
 import { useOnlineBookingStore } from '@/stores/online-booking-store';
 
@@ -23,6 +25,7 @@ const WEEKS = [2, 4, 8, 12];
 export function OnlineBookingSettings() {
   const { config, turnOn, turnOff, saveChoices } = useOnlineBookingStore();
   const [name, setName] = useState('');
+  const [contact, setContact] = useState('');
   const [notice, setNotice] = useState(60);
   const [weeks, setWeeks] = useState(8);
   const [setupCode, setSetupCode] = useState('');
@@ -34,6 +37,7 @@ export function OnlineBookingSettings() {
   useEffect(() => {
     if (!config) return;
     setName(config.shop_name);
+    setContact(config.contact);
     setNotice(config.notice_minutes);
     setWeeks(config.weeks_ahead);
   }, [config]);
@@ -46,7 +50,7 @@ export function OnlineBookingSettings() {
     event.preventDefault();
     setIsWorking(true);
     setMessage(null);
-    const choices = { shop_name: name.trim(), notice_minutes: notice, weeks_ahead: weeks };
+    const choices = { shop_name: name.trim(), contact: contact.trim(), notice_minutes: notice, weeks_ahead: weeks };
     try {
       if (config) await saveChoices(choices);
       else await turnOn(choices, setupCode.trim() || undefined);
@@ -106,10 +110,22 @@ export function OnlineBookingSettings() {
         </div>
       )}
 
+      {config && !config.contact && (
+        <p className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-base font-bold text-neutral-900">
+          Clients can’t see how to contact you yet. Add a phone number or email below and save.
+        </p>
+      )}
+      {config && <AlertSwitch />}
+
       <form onSubmit={handleSubmit} className="space-y-4">
         <label className="block text-base font-bold text-neutral-900">
           Name clients will see
           <input required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} className={field} />
+        </label>
+        <label className="block text-base font-bold text-neutral-900">
+          Phone or email clients can contact you on
+          <input required maxLength={100} value={contact} onChange={(e) => setContact(e.target.value)} className={field} />
+          <span className="text-sm font-normal text-neutral-600">Anyone with your booking link can see this.</span>
         </label>
         <label className="block text-base font-bold text-neutral-900">
           Least warning you need
@@ -138,7 +154,7 @@ export function OnlineBookingSettings() {
           </label>
         )}
         <div className="flex flex-wrap gap-3">
-          <button type="submit" disabled={isWorking || !name.trim()} className={main}>
+          <button type="submit" disabled={isWorking || !name.trim() || !contact.trim()} className={main}>
             {isWorking ? 'Please wait…' : config ? 'Save changes' : 'Switch on online booking'}
           </button>
           {config && (
@@ -163,6 +179,7 @@ export function OnlineBookingSettings() {
           isDestructive
           failureMessage="Your page is still on. Check you’re online and try again."
           onConfirm={async () => {
+            await turnAlertsOff().catch(() => {}); // alerts come back when it is switched on again
             await turnOff();
             setIsClosing(false);
             setMessage({ text: 'Online booking is off.', isError: false });

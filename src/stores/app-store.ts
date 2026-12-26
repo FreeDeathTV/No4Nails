@@ -34,6 +34,7 @@ interface AppState {
   dismissReminder: (id: string) => void;
   /** Reminders hold the client's name, so they go when the client is erased. */
   forgetClient: (clientId: string) => void;
+  forgetAllClients: () => void;
 }
 
 /**
@@ -81,6 +82,11 @@ export const useAppStore = create<AppState>()(
       dismissReminder: (id) =>
         set((state) => {
           state.reminders = state.reminders.filter((r) => r.id !== id);
+        }),
+
+      forgetAllClients: () =>
+        set((state) => {
+          state.reminders = [];
         }),
 
       forgetClient: (clientId) =>

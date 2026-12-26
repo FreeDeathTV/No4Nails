@@ -61,8 +61,6 @@ export function SettingsForm({ initialData }: SettingsFormProps) {
     if (!pendingSnapshot) return;
 
     try {
-      console.log('[TNR-DEBUG] Settings form: handleConfirm called');
-      console.log('[TNR-DEBUG] Pending snapshot data:', pendingSnapshot);
       
       // Per ADR 012: Ensure persistence before updating local global state
       const dataToSave: Settings = {
@@ -70,18 +68,10 @@ export function SettingsForm({ initialData }: SettingsFormProps) {
         note_tags: pendingSnapshot.note_tags || ['general', 'medical', 'tip'],
       };
       
-      console.log('[TNR-DEBUG] Data to save:', dataToSave);
-      console.log('[TNR-DEBUG] Calling saveSettings...');
-      
       await saveSettings(dataToSave);
-      
-      console.log('[TNR-DEBUG] saveSettings completed successfully');
-      console.log('[TNR-DEBUG] Calling updateSettings...');
       
       updateSettings(dataToSave);
       reset(dataToSave);
-
-      console.log('[TNR-DEBUG] Settings update completed, redirecting...');
       
       setPendingSnapshot(null);
       router.push('/');

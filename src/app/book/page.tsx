@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { BookVisit } from '@/features/online-booking/components/book-visit';
+import { PrivacyNotice } from '@/features/online-booking/components/privacy-notice';
 import { VisitStatus } from '@/features/online-booking/components/visit-status';
 import { postbox, PostboxError, POSTBOX_URL, type PublicMenu } from '@/features/online-booking/utils/postbox-client';
 import { shopIdFor } from '@/features/online-booking/utils/seal';
@@ -53,6 +54,8 @@ export default function BookPage() {
         ) : (
           <BookVisit shop={shop} menu={menu} reloadMenu={loadMenu} />
         )}
+        {menu.contact && <p className="mt-10 text-base text-neutral-900">Questions? Contact {menu.name}: <strong>{menu.contact}</strong></p>}
+        <PrivacyNotice menu={menu} />
       </>
     );
   }

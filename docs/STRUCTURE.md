@@ -58,10 +58,7 @@ app/
 │       └── page.tsx
 │
 ├── settings/
-│   │   page.tsx
-│   │
-│   └── licensing/
-│       └── page.tsx
+│   └── page.tsx
 │
 └── treatments/
     └── page.tsx
@@ -221,11 +218,6 @@ lib/
 ├── constants/
 │   seed-treatments.ts
 │
-├── licensing/
-│   activation-storage.ts
-│   generate-device-fingerprint.ts
-│   verify-activation-key.ts
-│
 ├── supabase/
 │   client.ts
 │
@@ -259,7 +251,6 @@ stores/
 │   booking-store.ts
 │   calendar-store.ts
 │   client-store.ts
-│   licensing-store.ts
 │   settings-store.ts
 │   treatment-store.ts
 8. styles/ — Global Styles & Themes

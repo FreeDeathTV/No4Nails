@@ -72,5 +72,12 @@ export const postbox = {
     call<{ status: RequestStatus; start: string; treatments: string[] }>('GET', `/shops/${shop}/requests/${id}`, { secret }),
   setStatus: (shop: string, id: string, secret: string, status: RequestStatus) =>
     call('POST', `/shops/${shop}/requests/${id}`, { body: { status }, secret }),
+  move: (shop: string, id: string, secret: string, start: Date) =>
+    call('POST', `/shops/${shop}/requests/${id}`, { body: { start: start.toISOString() }, secret }),
+  getAlertsKey: () => call<{ key: string }>('GET', '/alerts-key'),
+  addAlerts: (shop: string, secret: string, address: string) =>
+    call('PUT', `/shops/${shop}/alerts`, { body: { address }, secret }),
+  removeAlerts: (shop: string, secret: string, address: string) =>
+    call('DELETE', `/shops/${shop}/alerts`, { body: { address }, secret }),
   remove: (shop: string, id: string, secret: string) => call('DELETE', `/shops/${shop}/requests/${id}`, { secret }),
 };

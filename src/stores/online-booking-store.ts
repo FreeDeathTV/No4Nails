@@ -26,6 +26,7 @@ export interface OnlineBookingConfig {
   shop_name: string;
   notice_minutes: number;
   weeks_ahead: number;
+  contact: string;
 }
 
 export interface BookingRequest extends Omit<StoredRequest, 'sealed'> {
@@ -33,7 +34,7 @@ export interface BookingRequest extends Omit<StoredRequest, 'sealed'> {
   details: ClientDetails | null;
 }
 
-type Choices = Pick<OnlineBookingConfig, 'shop_name' | 'notice_minutes' | 'weeks_ahead'>;
+type Choices = Pick<OnlineBookingConfig, 'shop_name' | 'notice_minutes' | 'weeks_ahead' | 'contact'>;
 
 interface OnlineBookingState {
   config: OnlineBookingConfig | null;
@@ -58,6 +59,7 @@ function buildMenu(config: Choices): Menu {
   const { settings } = useSettingsStore.getState();
   return {
     name: config.shop_name,
+    contact: config.contact,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     gap: settings.default_buffer,
     notice: config.notice_minutes,
@@ -100,9 +102,9 @@ export const useOnlineBookingStore = create<OnlineBookingState>((set, get) => ({
     const menu = buildMenu(config);
     await postbox.publish(config.shop_id, config.owner_secret, publicKey, menu, setupCode);
     await getLocalDb().query(
-      `INSERT INTO online_booking (id, shop_id, public_key, private_key, owner_secret, shop_name, notice_minutes, weeks_ahead)
-       VALUES (1, $1, $2, $3, $4, $5, $6, $7)`,
-      [config.shop_id, publicKey, privateKey, config.owner_secret, config.shop_name, config.notice_minutes, config.weeks_ahead]
+      `INSERT INTO online_booking (id, shop_id, public_key, private_key, owner_secret, shop_name, notice_minutes, weeks_ahead, contact)
+       VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8)`,
+      [config.shop_id, publicKey, privateKey, config.owner_secret, config.shop_name, config.notice_minutes, config.weeks_ahead, config.contact]
     );
     publishedMenu = JSON.stringify(menu);
     set({ config, requests: [], lastSync: new Date(), problem: null });
@@ -110,8 +112,8 @@ export const useOnlineBookingStore = create<OnlineBookingState>((set, get) => ({
 
   saveChoices: async (choices) => {
     await getLocalDb().query(
-      'UPDATE online_booking SET shop_name = $1, notice_minutes = $2, weeks_ahead = $3 WHERE id = 1',
-      [choices.shop_name, choices.notice_minutes, choices.weeks_ahead]
+      'UPDATE online_booking SET shop_name = $1, notice_minutes = $2, weeks_ahead = $3, contact = $4 WHERE id = 1',
+      [choices.shop_name, choices.notice_minutes, choices.weeks_ahead, choices.contact]
     );
     const { config } = get();
     if (config) set({ config: { ...config, ...choices } });
@@ -152,18 +154,25 @@ export const useOnlineBookingStore = create<OnlineBookingState>((set, get) => ({
 
         const { requests } = await postbox.getRequests(shop, secret);
         const { rows } = await getLocalDb().query(
-          'SELECT online_request_id AS id, booking_status AS status FROM appointments WHERE online_request_id = ANY($1)',
+          'SELECT online_request_id AS id, booking_status AS status, start_time FROM appointments WHERE online_request_id = ANY($1)',
           [requests.map((r) => r.id)]
         );
-        const inDiary = new Map(rows.map((row) => [row.id as string, row.status as string]));
+        const inDiary = new Map(rows.map((row) => [row.id as string, { status: row.status as string, start: new Date(row.start_time) }]));
 
         // Pass on anything she did while offline, or by cancelling in the diary.
         const waiting: StoredRequest[] = [];
+        const hasMoved = (request: StoredRequest) => {
+          const visit = inDiary.get(request.id);
+          return visit && visit.status !== 'cancelled' && visit.start.getTime() !== Date.parse(request.start_time);
+        };
         for (const request of requests) {
-          const status = inDiary.get(request.id);
-          if (status === 'cancelled') await postbox.setStatus(shop, request.id, secret, 'cancelled');
-          else if (status && request.status === 'pending') await postbox.setStatus(shop, request.id, secret, 'confirmed');
+          const visit = inDiary.get(request.id);
+          if (visit?.status === 'cancelled') await postbox.setStatus(shop, request.id, secret, 'cancelled');
+          else if (visit && request.status === 'pending') await postbox.setStatus(shop, request.id, secret, 'confirmed');
           else if (request.status !== 'confirmed' && new Date(request.start_time) > new Date()) waiting.push(request);
+        }
+        for (const request of requests.filter((r) => r.status === 'confirmed' && hasMoved(r))) {
+          await postbox.move(shop, request.id, secret, inDiary.get(request.id)!.start);
         }
         const opened = await Promise.all(
           waiting.map(async ({ sealed, ...rest }) => ({ ...rest, details: await unseal(sealed, key) }))

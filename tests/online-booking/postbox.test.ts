@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from 'vitest';
 import { openStore } from '../../postbox/node-store';
-import { handle, hash, shopIdFor, type Store } from '../../postbox/postbox';
+import { clearOld, handle, hash, shopIdFor, type Store } from '../../postbox/postbox';
 
 const NOW = new Date('2027-01-04T09:00:00.000Z');
 const owner = 'o'.repeat(43);
@@ -112,11 +112,68 @@ it('stops one visitor flooding the page, and never stores their address', async 
 
 it('clears out old requests, and everything when the page is switched off', async () => {
   await ask('a', '10:00');
-  const { requests } = await call('GET', `/shops/${shop}/requests`, undefined, owner, { now: new Date('2027-01-12T09:00:00Z') });
-  expect(requests).toEqual([]);
+  await clearOld(store, new Date('2027-01-11T09:00:00Z'));
+  expect(await store.all('SELECT * FROM requests')).toHaveLength(1);
+  await clearOld(store, new Date('2027-01-12T09:00:00Z'));
   expect(await store.all('SELECT * FROM requests')).toEqual([]);
   await ask('b', '10:00');
+  await call('PUT', `/shops/${shop}/alerts`, { address: phone }, owner);
   await call('DELETE', `/shops/${shop}`, undefined, owner);
   expect((await call('GET', `/shops/${shop}`)).status).toBe(404);
   expect(await store.all('SELECT * FROM requests')).toEqual([]);
+  expect(await store.all('SELECT * FROM alerts')).toEqual([]);
+});
+
+it('lets only her move a visit, keeping its length', async () => {
+  await ask('a', '10:00');
+  const path = `/shops/${shop}/requests/${'a'.padEnd(16, '-')}`;
+  const start = '2027-02-01T14:00:00.000Z';
+  expect(await call('POST', path, { start }, owner)).toMatchObject({ error: 'not_now' }); // not accepted yet
+  await call('POST', path, { status: 'confirmed' }, owner);
+  expect((await call('POST', path, { start }, 'link-a')).status).toBe(409);
+  expect(await call('POST', path, { start }, owner)).toMatchObject({ ok: true });
+  expect(await call('GET', path, undefined, 'link-a')).toMatchObject({ start, status: 'confirmed' });
+  expect((await store.all('SELECT end_time FROM requests'))[0].end_time).toBe('2027-02-01T15:00:00.000Z');
+});
+
+const phone = 'https://web.push.apple.com/abc123';
+
+it('alerts her phone when a client asks or cancels, properly signed and saying nothing', async () => {
+  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const key = (await crypto.subtle.exportKey('jwk', pair.privateKey)) as any;
+  const sent: [string, any][] = [];
+  const waiting: Promise<unknown>[] = [];
+  let answer = 201;
+  const send: any = async (url: string, init: any) => (sent.push([url, init]), new Response(null, { status: answer }));
+  const extra = { alerts: { key, site: 'https://example.com' }, later: (work: Promise<unknown>) => waiting.push(work) };
+  Object.assign(extra.alerts, { send });
+
+  expect((await call('PUT', `/shops/${shop}/alerts`, { address: phone }, 'x'.repeat(43), extra)).status).toBe(403);
+  for (const bad of ['https://evil.example/x', 'http://web.push.apple.com/x', 'https://push.apple.com.evil.example/x', 'https://169.254.169.254/']) {
+    expect(await call('PUT', `/shops/${shop}/alerts`, { address: bad }, owner, extra), bad).toMatchObject({ error: 'bad_request' });
+  }
+  expect(await call('PUT', `/shops/${shop}/alerts`, { address: phone }, owner, extra)).toMatchObject({ ok: true });
+
+  await ask('a', '10:00', {}, extra);
+  await Promise.all(waiting);
+  expect(sent).toHaveLength(1);
+  const [url, init] = sent[0];
+  expect(url).toBe(phone);
+  expect(init.body).toBeUndefined();
+  const [, token, publicKey] = init.headers.authorization.match(/^vapid t=(.+), k=(.+)$/);
+  expect(publicKey).toBe((await call('GET', '/alerts-key', undefined, undefined, extra)).key);
+  const [head, claims, signature] = token.split('.');
+  const bytes = (text: string) => Buffer.from(text, 'base64url');
+  expect(JSON.parse(bytes(claims).toString())).toMatchObject({ aud: 'https://web.push.apple.com', sub: 'https://example.com' });
+  const theirs = await crypto.subtle.importKey('raw', bytes(publicKey), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  expect(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, theirs, bytes(signature), Buffer.from(`${head}.${claims}`))).toBe(true);
+
+  // Her own answer doesn't alert her. The client cancelling does. A phone that has gone is forgotten.
+  const path = `/shops/${shop}/requests/${'a'.padEnd(16, '-')}`;
+  await call('POST', path, { status: 'confirmed' }, owner, extra);
+  answer = 410;
+  await call('POST', path, { status: 'cancel_requested' }, 'link-a', extra);
+  await Promise.all(waiting);
+  expect(sent).toHaveLength(2);
+  expect(await store.all('SELECT * FROM alerts')).toEqual([]);
 });

@@ -2,6 +2,12 @@ name = "no4nails-postbox"
 main = "cloudflare.ts"
 compatibility_date = "2026-09-01"
 
+[vars]
+SITE = "https://no4nails-test.vercel.app"
+
+[triggers]
+crons = ["17 3 * * *"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "no4nails-postbox"

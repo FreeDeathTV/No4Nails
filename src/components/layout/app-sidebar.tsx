@@ -10,7 +10,6 @@ import {
   BookOpen, 
   Wallet, 
   Settings, 
-  ShieldCheck, 
   Menu, 
   X 
 } from 'lucide-react'
@@ -42,7 +41,6 @@ export function AppSidebar() {
     { name: 'Treatments', href: '/treatments', icon: Sparkles },
     { name: 'Budget', href: '/budget', icon: Wallet },
     { name: 'Settings', href: '/settings', icon: Settings },
-    { name: 'Licence', href: '/settings/licensing', icon: ShieldCheck },
   ]
 
   return (

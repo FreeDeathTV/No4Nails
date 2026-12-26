@@ -75,6 +75,7 @@ await step('She switches on online booking and gets a link', async () => {
   await tap(tech, 'Confirm and Save');
   await go('Settings');
   await tech.getByLabel('Name clients will see').fill('The Nail Room');
+  await tech.getByLabel(/Phone or email clients/).fill('07700 900555');
   await tap(tech, 'Switch on online booking');
   await tech.getByText('Your booking page is on', { exact: true }).waitFor();
   link = await tech.getByRole('link', { name: 'See your page' }).getAttribute('href');
@@ -171,6 +172,50 @@ await step('The client moves her visit: the old time stays until accepted, then 
   assert.equal(await tech.locator('div.grid h3', { hasText: "Sue O'Brien" }).count(), 1, 'moved, not added');
   await refresh();
   await client.getByRole('heading', { name: 'You’re booked' }).waitFor();
+});
+
+await step('She moves the booking herself, and the client’s page shows the new time', async () => {
+  await tech.locator('div.grid h3', { hasText: "Sue O'Brien" }).click();
+  await tap(tech, 'Change date or time');
+  const dialog = tech.getByRole('dialog', { name: 'Change date or time' });
+  const later = new Date(Date.now() + 5 * 864e5);
+  await dialog.getByLabel('New date').fill(later.toISOString().slice(0, 10));
+  await dialog.getByRole('button', { name: '4:15 PM', exact: true }).click();
+  await dialog.getByRole('button', { name: /^Move to/ }).click();
+  await tech.getByRole('dialog', { name: 'Moved. Let them know?' }).getByRole('button', { name: 'Close' }).click();
+  await tech.waitForTimeout(2500);
+  await refresh();
+  await client.getByText(/ at 4:15 pm/).waitFor();
+  assert.equal(await tech.locator('div.grid h3', { hasText: "Sue O'Brien" }).count(), 1);
+});
+
+await step('The client can see who holds her details and how to get in touch', async () => {
+  await client.getByText('07700 900555').first().waitFor();
+  await client.locator('summary', { hasText: 'Your details and privacy' }).click();
+  await client.getByText(/deletes your request about a week after/).waitFor();
+  await shot(client, 'privacy');
+});
+
+await step('An alert reaches the closed app and opens her requests', async () => {
+  await tech.context().grantPermissions(['notifications'], { origin: BASE });
+  await tech.evaluate(() => navigator.serviceWorker.ready);
+  const cdp = await tech.context().newCDPSession(tech);
+  const registration = new Promise((resolve) =>
+    cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => registrations[0] && resolve(registrations[0].registrationId))
+  );
+  await cdp.send('ServiceWorker.enable');
+  await cdp.send('ServiceWorker.deliverPushMessage', { origin: BASE, registrationId: await registration, data: '' });
+  await tech.waitForTimeout(1000);
+  const shown = await tech.evaluate(async () => {
+    const all = await (await navigator.serviceWorker.getRegistration()).getNotifications();
+    return all.map((n) => [n.title, n.body]);
+  });
+  assert.deepEqual(shown, [['Booking request', 'A client is waiting for your answer. Tap to open.']]);
+  // Tapping it while the app is open on another page.
+  await go('Budget');
+  await tech.getByText('Taken this month').waitFor();
+  await tech.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: 'show-requests' })));
+  await tech.waitForURL(/bookings/);
 });
 
 await step('Cancelling in the diary while offline reaches the client later', async () => {

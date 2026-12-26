@@ -261,6 +261,21 @@ export function useBookingMutations() {
     }
   };
 
+  /** Saves the new time. The caller refreshes the calendar when it has finished with the booking on screen. */
+  const moveAppointment = async (id: string, start: Date, allowClash = false) => {
+    const { rows } = await getLocalDb().query(
+      `SELECT a.buffer_duration_minutes AS buffer, COALESCE(SUM(t.duration_minutes), 0)::int AS minutes
+       FROM appointments a LEFT JOIN appointment_treatments t ON t.appointment_id = a.id
+       WHERE a.id = $1 GROUP BY a.id`,
+      [id]
+    );
+    if (!rows[0]) throw new Error('This booking no longer exists.');
+    if (!allowClash && (await isTimeTaken(start, rows[0].minutes, rows[0].buffer, id))) {
+      throw new Error('That time has just been taken. Pick another.');
+    }
+    await getLocalDb().query('UPDATE appointments SET start_time = $2, updated_at = now() WHERE id = $1', [id, start.toISOString()]);
+  };
+
   /** Records that a visit was paid for, or undoes it when `payment` is null (ADR-028). */
   const setCheckout = async (
     id: string,
@@ -424,6 +439,25 @@ export function useBookingMutations() {
         payload.added_at = new Date(payload.added_at);
       }
 
+      // Making a visit longer must not run it into the next one.
+      if (payload.duration_minutes != null) {
+        const { rows } = await db.query(
+          `SELECT a.id, a.start_time, a.buffer_duration_minutes AS buffer, a.booking_status AS status,
+                  SUM(t.duration_minutes)::int AS total,
+                  (SELECT duration_minutes FROM appointment_treatments WHERE id = $1) AS before
+           FROM appointments a JOIN appointment_treatments t ON t.appointment_id = a.id
+           WHERE a.id = (SELECT appointment_id FROM appointment_treatments WHERE id = $1) GROUP BY a.id`,
+          [id]
+        );
+        const visit = rows[0];
+        const extra = visit ? Number(payload.duration_minutes) - visit.before : 0;
+        const start = visit?.start_time ? new Date(visit.start_time) : null;
+        const isStillToCome = start && addMinutes(start, visit.total) > new Date() && visit.status !== 'cancelled';
+        if (extra > 0 && isStillToCome && (await isTimeTaken(start, visit.total + extra, visit.buffer, visit.id))) {
+          throw new Error('That would run into the next booking, so the length wasn’t changed.');
+        }
+      }
+
       // Build dynamic update query
       const setClause = Object.entries(payload)
         .map(([key, value]) => `${key} = ${typeof value === 'string' ? `'${value.replace(/'/g, "''")}'` : value}`)
@@ -469,6 +503,7 @@ export function useBookingMutations() {
   return {
     createAppointment,
     updateAppointment,
+    moveAppointment,
     setCheckout,
     addAppointmentNote,
     addClientNote,

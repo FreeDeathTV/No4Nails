@@ -7,4 +7,6 @@ CREATE TABLE IF NOT EXISTS requests (
     start_time TEXT NOT NULL, end_time TEXT NOT NULL, link_hash TEXT NOT NULL, status TEXT NOT NULL,
     replaces TEXT, visitor TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS requests_by_shop ON requests (shop_id, start_time);
+CREATE TABLE IF NOT EXISTS alerts (
+    address TEXT PRIMARY KEY, shop_id TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);

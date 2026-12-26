@@ -13,6 +13,8 @@ import { ClientCard } from '@/features/clients/components/client-card';
 import { Portal } from '@/components/ui/portal';
 import { SendToClient } from '@/features/bookings/components/send-to-client';
 import { Send, X, Clock, Calendar, CheckCircle, Trash2, Plus } from 'lucide-react';
+import { MoveBooking } from '@/features/bookings/components/move-booking';
+import { clientMessage, type BookingDetails } from '@/features/bookings/utils/client-message';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { format } from 'date-fns';
 import type { AppointmentTreatment, PaymentMethod } from '@/lib/types/appointment-types';
@@ -49,6 +51,8 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
   const [viewStep, setViewStep] = useState<'workspace' | 'checkout' | 'receipt'>('workspace');
   const [discountAmount, setDiscountAmount] = useState(0);
   const [isSending, setIsSending] = useState(false);
+  const [isMoving, setIsMoving] = useState(false);
+  const [movedTo, setMovedTo] = useState<Date | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null);
   const [isTakingPayment, setIsTakingPayment] = useState(false);
   const [checkoutFailed, setCheckoutFailed] = useState(false);
@@ -65,6 +69,7 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
   const { treatments: allTreatments } = useTreatmentStore();
   const addReminder = useAppStore((state) => state.addReminder);
   const setSelectedDate = useCalendarStore((state) => state.setSelectedDate);
+  const fetchAppointments = useCalendarStore((state) => state.fetchAppointments);
   const fullClient = appointment.client_id
     ? clients.find((c) => c.id === appointment.client_id)
     : null;
@@ -157,6 +162,22 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
   );
 
   const isPaid = Boolean(appointment.completed_at);
+
+  const bookingDetails = (start: Date): BookingDetails => ({
+    id: appointment.id,
+    clientName: fullClient?.name ?? '',
+    start,
+    minutes: duration,
+    treatments: appointment.treatments?.map((t) => t.name) ?? [],
+    pricePence: subtotal,
+  });
+
+  // Only now is the calendar refreshed: the booking leaves this day, and this pop-up with it.
+  const finishMove = async () => {
+    setMovedTo(null);
+    onClose();
+    await fetchAppointments();
+  };
 
   const handleConfirmPayment = async () => {
     if (!paymentMethod || isTakingPayment) return;
@@ -302,6 +323,17 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
               <p className="text-lg font-bold text-neutral-900">{duration}m</p>
             </div>
           </div>
+
+          {appointment.start_time && !appointment.is_all_day && !isPaid && (
+            <button
+              type="button"
+              onClick={() => setIsMoving(true)}
+              className="flex min-h-[3rem] w-full items-center justify-center gap-2 rounded-2xl border-2 border-neutral-300 px-4 text-base font-bold text-neutral-900 active:bg-neutral-100"
+            >
+              <Clock size={18} />
+              Change date or time
+            </button>
+          )}
 
           {onViewInCalendar && (
             <button
@@ -613,16 +645,33 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
           )}
         </div>
       </div>
+        {isMoving && (
+          <MoveBooking
+            booking={appointment}
+            minutes={duration}
+            onClose={() => setIsMoving(false)}
+            onMoved={(start) => {
+              setIsMoving(false);
+              if (appointment.is_personal || !fullClient) finishMove();
+              else setMovedTo(start);
+            }}
+          />
+        )}
+        {movedTo && fullClient && (
+          <SendToClient
+            title="Moved. Let them know?"
+            text={clientMessage({ ...bookingDetails(movedTo) }).replace(
+              'here are your appointment details:',
+              'your appointment has moved. The new details are:'
+            )}
+            booking={bookingDetails(movedTo)}
+            phone={fullClient.phone}
+            onClose={finishMove}
+          />
+        )}
         {isSending && fullClient && (
           <SendToClient
-            booking={{
-              id: appointment.id,
-              clientName: fullClient.name,
-              start: new Date(appointment.start_time as Date),
-              minutes: duration,
-              treatments: appointment.treatments?.map((t) => t.name) ?? [],
-              pricePence: subtotal,
-            }}
+            booking={bookingDetails(new Date(appointment.start_time as Date))}
             phone={fullClient.phone}
             onClose={() => setIsSending(false)}
           />

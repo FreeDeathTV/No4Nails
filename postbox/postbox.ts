@@ -6,6 +6,8 @@
  * Written against the standard Request/Response and plain SQLite, so it can move between hosts.
  */
 
+import { alertsKey, isAlertAddress, sendAlerts, type AlertSettings } from './alerts.ts';
+
 export interface Store {
   all(sql: string, ...values: unknown[]): Promise<any[]>;
   /** Returns how many rows changed. */
@@ -19,12 +21,18 @@ export interface PostboxOptions {
   /** If set, only someone who knows it can open a new booking page. */
   setupCode?: string;
   now?: Date;
+  /** Sends alerts to her phone. Left out, the postbox simply has no alerts. */
+  alerts?: AlertSettings;
+  /** Finishes work after the answer has gone back, so a client never waits for an alert. */
+  later?: (work: Promise<unknown>) => void;
 }
 
 export type RequestStatus = 'pending' | 'confirmed' | 'declined' | 'withdrawn' | 'cancel_requested' | 'cancelled';
 
 export interface Menu {
   name: string;
+  /** How clients can reach her, for questions and for their privacy rights. */
+  contact: string;
   timezone: string;
   /** Tidy-up time after each visit, in minutes. */
   gap: number;
@@ -44,6 +52,8 @@ export const TABLES = [
     start_time TEXT NOT NULL, end_time TEXT NOT NULL, link_hash TEXT NOT NULL, status TEXT NOT NULL,
     replaces TEXT, visitor TEXT NOT NULL, created_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS requests_by_shop ON requests (shop_id, start_time)`,
+  `CREATE TABLE IF NOT EXISTS alerts (
+    address TEXT PRIMARY KEY, shop_id TEXT NOT NULL, created_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 ];
 
@@ -51,6 +61,7 @@ const MAX_BODY = 200_000;
 const MAX_SEALED = 8_000;
 const MAX_WAITING_PER_SHOP = 40;
 const MAX_PER_VISITOR_PER_DAY = 6;
+const MAX_ALERTS_PER_SHOP = 5;
 const KEEP_DAYS = 7;
 const MINUTE = 60_000;
 const HOLDS_TIME = `('pending', 'confirmed', 'cancel_requested')`;
@@ -93,6 +104,7 @@ function readMenu(value: any): Menu {
   check(Array.isArray(value.free) && value.free.length <= 1000, 'bad_menu');
   return {
     name: value.name,
+    contact: isText(value.contact, 120) ? value.contact : '',
     timezone: value.timezone,
     gap: value.gap,
     notice: value.notice,
@@ -137,11 +149,20 @@ export async function handle(request: Request, options: PostboxOptions): Promise
   }
 }
 
-async function route(request: Request, { store, visitor, setupCode, now = new Date() }: PostboxOptions): Promise<unknown> {
+/** Clears requests a week after the visit. Runs daily, whether or not her app is ever opened again. */
+export const clearOld = (store: Store, now = new Date()) =>
+  store.run('DELETE FROM requests WHERE end_time < ?', new Date(now.getTime() - KEEP_DAYS * 24 * 60 * MINUTE).toISOString());
+
+async function route(request: Request, options: PostboxOptions): Promise<unknown> {
+  const { store, visitor, setupCode, now = new Date(), alerts, later = () => {} } = options;
   const path = new URL(request.url).pathname.split('/').filter(Boolean);
   const at = now.toISOString();
   const secret = (request.headers.get('authorization') ?? '').replace(/^Bearer /, '');
 
+  if (path[0] === 'alerts-key' && path.length === 1 && request.method === 'GET') {
+    check(alerts, 'not_found', 404);
+    return { key: alertsKey(alerts) };
+  }
   check(path[0] === 'shops' && isText(path[1], 40) && path.length <= 4, 'not_found', 404);
   const shopId = path[1];
   const [shop] = await store.all('SELECT * FROM shops WHERE id = ?', shopId);
@@ -188,20 +209,44 @@ async function route(request: Request, { store, visitor, setupCode, now = new Da
     if (request.method === 'DELETE') {
       await mustBeOwner();
       await store.run('DELETE FROM requests WHERE shop_id = ?', shopId);
+      await store.run('DELETE FROM alerts WHERE shop_id = ?', shopId);
       await store.run('DELETE FROM shops WHERE id = ?', shopId);
       return { ok: true };
     }
   }
 
+  // --- Which of her devices to alert
+  if (path[2] === 'alerts' && path.length === 3) {
+    await mustBeOwner();
+    const { address } = await readBody(request);
+    check(isText(address, 1000) && isAlertAddress(address), 'bad_request');
+    if (request.method === 'PUT') {
+      await store.run(
+        `INSERT INTO alerts (address, shop_id, created_at) VALUES (?, ?, ?)
+         ON CONFLICT (address) DO UPDATE SET shop_id = excluded.shop_id, created_at = excluded.created_at`,
+        address, shopId, at
+      );
+      await store.run(
+        `DELETE FROM alerts WHERE shop_id = ? AND address NOT IN
+           (SELECT address FROM alerts WHERE shop_id = ? ORDER BY created_at DESC LIMIT ${MAX_ALERTS_PER_SHOP})`,
+        shopId, shopId
+      );
+      return { ok: true };
+    }
+    if (request.method === 'DELETE') {
+      await store.run('DELETE FROM alerts WHERE address = ? AND shop_id = ?', address, shopId);
+      return { ok: true };
+    }
+  }
+
+  const alertHer = () => alerts && later(sendAlerts(store, shopId, alerts, now));
   check(path[2] === 'requests', 'not_found', 404);
   check(shop, 'not_found', 404);
 
   if (path.length === 3) {
-    // --- She collects her requests. Old ones are cleared out at the same time.
+    // --- She collects her requests
     if (request.method === 'GET') {
       await mustBeOwner();
-      const cutoff = new Date(now.getTime() - KEEP_DAYS * 24 * 60 * MINUTE).toISOString();
-      await store.run('DELETE FROM requests WHERE shop_id = ? AND end_time < ?', shopId, cutoff);
       const rows = await store.all(
         `SELECT id, sealed, treatments, start_time, status, replaces, created_at FROM requests
          WHERE shop_id = ? AND status IN ${HOLDS_TIME} ORDER BY created_at`,
@@ -261,6 +306,7 @@ async function route(request: Request, { store, visitor, setupCode, now = new Da
         body.id
       );
       check(added === 1, 'time_gone', 409);
+      alertHer();
       return { ok: true };
     }
   }
@@ -280,7 +326,16 @@ async function route(request: Request, { store, visitor, setupCode, now = new Da
       return { ok: true };
     }
     if (request.method === 'POST') {
-      const { status } = await readBody(request);
+      const { status, start } = await readBody(request);
+      // She has moved the visit in her diary. Her diary has already checked the new time.
+      if (isOwner && start !== undefined) {
+        check(isDate(start), 'bad_request');
+        check(found.status === 'confirmed' || found.status === 'cancel_requested', 'not_now', 409);
+        const length = Date.parse(found.end_time) - Date.parse(found.start_time);
+        const end = new Date(Date.parse(start) + length).toISOString();
+        await store.run('UPDATE requests SET start_time = ?, end_time = ? WHERE id = ?', start, end, found.id);
+        return { ok: true };
+      }
       const allowed: Partial<Record<RequestStatus, RequestStatus[]>> = isOwner
         ? {
             pending: ['confirmed', 'declined', 'cancelled'],
@@ -297,6 +352,7 @@ async function route(request: Request, { store, visitor, setupCode, now = new Da
         found.status
       );
       check(changed === 1, 'not_now', 409);
+      if (status === 'cancel_requested') alertHer();
       return { ok: true };
     }
   }

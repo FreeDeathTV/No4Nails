@@ -151,7 +151,7 @@ await step('Web server off, browser restarted: the app opens with everything in 
   return `${took} ms`;
 });
 await step('Every page opens with the server off', async () => {
-  for (const link of ['Bookings', 'Clients', 'Treatments', 'Budget', 'Settings', 'Licence', 'Calendar']) {
+  for (const link of ['Bookings', 'Clients', 'Treatments', 'Budget', 'Settings', 'Calendar']) {
     await page.locator('aside').getByRole('link', { name: link }).click();
     await page.waitForURL(link === 'Calendar' ? `${BASE}/` : (url) => url.pathname !== '/', { timeout: 5000 });
     await page.waitForTimeout(300);
@@ -234,7 +234,7 @@ await step('iPhone: book from the day view, see it at its real length, and reach
   await phone.locator('.sheet button').first().click();
 
   for (const name of ['Bookings', 'Clients', 'Treatments']) await tabs.getByRole('link', { name }).click();
-  for (const [name, path] of [['Budget', '/budget/'], ['Settings', '/settings/'], ['Licence', '/settings/licensing/']]) {
+  for (const [name, path] of [['Budget', '/budget/'], ['Settings', '/settings/']]) {
     await tabs.getByRole('button', { name: 'More' }).click();
     await phone.getByRole('link', { name }).click();
     await phone.waitForURL(BASE + path);
@@ -591,6 +591,111 @@ await step('Checkout, takings, erasing a client, deleting a treatment and a lock
   await go('Bookings');
   await page.waitForTimeout(300);
   assert.equal(await page.getByText(/last backup was/).count(), 0);
+  await fresh.close();
+});
+await step('A booking moves to another day and time, keeps its notes, and never lands on another client', async () => {
+  const fresh = await playwright[engine].launch(engine === 'chromium' ? { channel: 'chrome', args: ['--no-sandbox'] } : {});
+  const { defaultBrowserType, ...iphone } = playwright.devices['iPhone SE'];
+  const device = await fresh.newContext({ ...iphone, timezoneId: 'Europe/London', locale: 'en-GB' });
+  const page = await device.newPage();
+  page.setDefaultTimeout(8000);
+  page.on('pageerror', (e) => problems.push(e.message));
+  const tap = (name) => page.getByRole('button', { name, exact: true }).click();
+
+  // Two bookings on the same Wednesday, 10:00 and 13:00, an hour each plus 15 minutes.
+  const two = JSON.parse(readFileSync(backup, 'utf8'));
+  const day = new Date();
+  day.setDate(day.getDate() + 7 + ((3 - day.getDay() + 7) % 7));
+  const at = (hours, plusDays = 0) => {
+    const date = new Date(day);
+    date.setDate(date.getDate() + plusDays);
+    date.setHours(hours, 0, 0, 0);
+    return date;
+  };
+  const iso = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const [first] = two.data.appointments;
+  const [line] = two.data.appointment_treatments;
+  Object.assign(first, { start_time: at(10).toISOString(), notes: "Likes 'nude' pink" });
+  const second = { ...first, id: crypto.randomUUID(), client_id: two.data.clients.find((c) => c.name === "Sue O'Brien").id, start_time: at(13).toISOString() };
+  two.data.appointments = [first, second];
+  two.data.appointment_treatments = [line, { ...line, id: crypto.randomUUID(), appointment_id: second.id }];
+  const file = join(work, 'move.json');
+  writeFileSync(file, JSON.stringify(two));
+  await page.goto(`${BASE}/settings/`);
+  await page.locator('input[type=file]').waitFor({ state: 'attached' });
+  await Promise.all([page.waitForEvent('load'), restoreFrom(page, file)]);
+
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Bookings' }).click();
+  await page.locator('h3', { hasText: 'Jane Smith' }).click();
+  await tap('Change date or time');
+  const dialog = page.getByRole('dialog', { name: 'Change date or time' });
+  assert.ok(await dialog.getByRole('button', { name: 'Pick a new date or time' }).isDisabled());
+  assert.equal(await dialog.getByRole('button', { name: '12:00 PM', exact: true }).count(), 0, '12:00 would run into 1:00');
+  assert.equal(await dialog.getByRole('button', { name: '10:15 AM', exact: true }).count(), 1, 'its own old time is not in the way');
+  await dialog.getByLabel('New time').fill('12:30');
+  await dialog.getByText(/runs into Sue O'Brien’s booking at 1:00 PM/).waitFor();
+  assert.ok(await dialog.getByRole('button', { name: /^Move to/ }).isDisabled());
+  await shot(page, 'move-clash');
+
+  await dialog.getByLabel('New date').fill(iso(at(14, 1)));
+  await dialog.getByRole('button', { name: '2:00 PM', exact: true }).click();
+  await shot(page, 'move');
+  await dialog.getByRole('button', { name: /^Move to Thu .*, 2:00 PM/ }).click();
+  const tell = page.getByRole('dialog', { name: 'Moved. Let them know?' });
+  assert.match(await tell.getByLabel('Message').inputValue(), /has moved[^]*Thursday[^]*2:00 PM/);
+  await tell.getByRole('button', { name: 'Close' }).click();
+  await page.reload();
+  await page.locator('h3', { hasText: 'Jane Smith' }).click();
+  await page.getByText(/^Thursday /).first().waitFor();
+  assert.equal(await page.locator('.sheet textarea').first().inputValue(), "Likes 'nude' pink");
+  await page.locator('.sheet button').first().click();
+
+  // Longer from her History: refused if it runs into the next client.
+  await page.locator('h3', { hasText: 'Jane Smith' }).click();
+  await tap('Change date or time');
+  await dialog.getByLabel('New date').fill(iso(at(10)));
+  await dialog.getByRole('button', { name: '11:30 AM', exact: true }).click();
+  await dialog.getByRole('button', { name: /^Move to Wed/ }).click();
+  await tell.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Clients' }).click();
+  await page.getByText('Jane Smith').first().click();
+  await page.getByRole('button', { name: 'history' }).click();
+  await page.getByText(line.name).first().click();
+  await page.getByText("Likes 'nude' pink").last().waitFor();
+  await tap('Edit treatments');
+  const setMinutes = async (minutes) => {
+    await tap(`Edit ${line.name}`);
+    await page.getByLabel('Minutes').fill(String(minutes));
+    await tap('Save treatment');
+  };
+  // 11:30 with the 15 minute gap leaves 75 minutes before Sue at 1:00.
+  await setMinutes(90);
+  await page.getByText('That would run into the next booking').waitFor();
+  await shot(page, 'history-edit');
+  await setMinutes(75);
+  await page.getByText('That would run into the next booking').waitFor({ state: 'detached' });
+  await fresh.close();
+});
+await step('Start again needs the word typed, then clears clients and bookings but not prices', async () => {
+  const fresh = await playwright[engine].launch(engine === 'chromium' ? { channel: 'chrome', args: ['--no-sandbox'] } : {});
+  const page = await (await fresh.newContext({ viewport: { width: 1180, height: 820 } })).newPage();
+  page.setDefaultTimeout(8000);
+  page.on('pageerror', (e) => problems.push(e.message));
+  await open(page, '/settings/');
+  await Promise.all([page.waitForEvent('load'), restoreFrom(page, backup)]);
+  await page.locator('summary', { hasText: 'Start again' }).click();
+  const erase = page.getByRole('button', { name: 'Delete all clients and bookings' });
+  assert.ok(await erase.isDisabled());
+  await page.getByLabel(/Type DELETE/).fill('delete');
+  await erase.click();
+  await page.getByRole('button', { name: 'Yes, delete it all' }).click();
+  await page.getByText('Your diary is empty').waitFor();
+  await open(page, '/bookings/');
+  await page.getByText('No bookings found').waitFor();
+  await open(page, '/clients/');
+  assert.equal(await page.getByText('Jane Smith').count(), 0);
+  await open(page, '/treatments/');
+  await page.getByText('Builder on natural nails').first().waitFor();
   await fresh.close();
 });
 await step('Nothing was sent to any other website', () => assert.deepEqual([...strangers], []));
