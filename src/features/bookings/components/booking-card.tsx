@@ -15,7 +15,7 @@ import { SendToClient } from '@/features/bookings/components/send-to-client';
 import { Send, X, Clock, Calendar, CheckCircle, Trash2, Plus } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { format } from 'date-fns';
-import type { AppointmentTreatment } from '@/lib/types/appointment-types';
+import type { AppointmentTreatment, PaymentMethod } from '@/lib/types/appointment-types';
 import type { BookingWithDetails } from '@/features/bookings/types/booking-types';
 
 interface BookingCardProps {
@@ -24,6 +24,13 @@ interface BookingCardProps {
   /** Given where the calendar is not already on screen. */
   onViewInCalendar?: () => void;
 }
+
+const PAYMENT_METHODS: { value: PaymentMethod; label: string }[] = [
+  { value: 'cash', label: 'Cash' },
+  { value: 'card', label: 'Card' },
+  { value: 'bank', label: 'Bank transfer' },
+  { value: 'other', label: 'Other' },
+];
 
 /**
  * Authority: Master Alignment Protocol (v2.0)
@@ -42,10 +49,15 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
   const [viewStep, setViewStep] = useState<'workspace' | 'checkout' | 'receipt'>('workspace');
   const [discountAmount, setDiscountAmount] = useState(0);
   const [isSending, setIsSending] = useState(false);
-  const [confirming, setConfirming] = useState<'cancel' | 'complete' | { treatment: AppointmentTreatment } | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null);
+  const [isTakingPayment, setIsTakingPayment] = useState(false);
+  const [checkoutFailed, setCheckoutFailed] = useState(false);
+  const [isReminderSet, setIsReminderSet] = useState(false);
+  const [confirming, setConfirming] = useState<'cancel' | 'complete' | 'undo' | { treatment: AppointmentTreatment } | null>(null);
   
   const { 
     updateAppointment, 
+    setCheckout,
     addTreatmentToAppointment,
     removeTreatmentFromAppointment
   } = useBookingMutations();
@@ -129,7 +141,7 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
       ? appointment.total_price
       : Number(appointment.total_price || 0);
 
-  const finalTotal = Math.max(subtotal - Math.round(discountAmount * 100), 0);
+  const finalTotal = Math.min(subtotal, Math.max(subtotal - Math.round(discountAmount * 100), 0));
 
   const preferredIntervalWeeks =
     typeof (fullClient as any)?.preferred_rebooking_interval_weeks === 'number'
@@ -144,18 +156,30 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
     recommendedDate.getTime() - 3 * 24 * 60 * 60 * 1000
   );
 
+  const isPaid = Boolean(appointment.completed_at);
+
   const handleConfirmPayment = async () => {
+    if (!paymentMethod || isTakingPayment) return;
+    setIsTakingPayment(true);
+    setCheckoutFailed(false);
     try {
-      await updateAppointment(appointment.id, { status: 'confirmed' as any });
+      await setCheckout(appointment.id, {
+        amount_paid: finalTotal,
+        discount: subtotal - finalTotal,
+        payment_method: paymentMethod,
+      });
       setViewStep('receipt');
-    } catch (err) {
-      logger.error('Payment confirmation failed', { err });
+    } catch {
+      setCheckoutFailed(true);
+    } finally {
+      setIsTakingPayment(false);
     }
   };
 
   const handleRebook = () => {
     setSelectedDate(recommendedDate);
     router.push('/');
+    onClose();
   };
 
   const handleSetReminder = () => {
@@ -168,6 +192,7 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
         due_at: reminderDate.toISOString(),
         message: `Time to rebook ${fullClient?.name || 'client'} on ${recommendedDate.toLocaleDateString('en-GB')}`,
       });
+      setIsReminderSet(true);
     } catch (err) {
       logger.error('Set reminder failed', { err });
     }
@@ -195,7 +220,7 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
 
           <div className="flex items-center gap-3 mb-2">
              <span className="px-3 py-1 bg-rose-500 text-white text-[9px] font-black uppercase tracking-widest rounded-full shadow-lg shadow-rose-200">
-               {appointment.status}
+               {isPaid ? 'Paid' : appointment.status}
              </span>
              
              {/* Client First Name - Quick Identification */}
@@ -406,6 +431,23 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
                 </button>
               )}
 
+              {isPaid ? (
+                <div className="space-y-3 rounded-2xl border border-emerald-300 bg-emerald-50 p-4">
+                  <p className="text-base font-bold text-emerald-900">
+                    Paid £{((appointment.amount_paid ?? 0) / 100).toFixed(2)}
+                    {appointment.payment_method &&
+                      ` by ${PAYMENT_METHODS.find((m) => m.value === appointment.payment_method)?.label.toLowerCase()}`}{' '}
+                    on {format(new Date(appointment.completed_at as Date), 'd MMMM yyyy')}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setConfirming('undo')}
+                    className="min-h-[2.75rem] text-base font-bold text-emerald-900 underline"
+                  >
+                    Undo payment
+                  </button>
+                </div>
+              ) : (
               <div className="flex gap-3">
                 <button
                   onClick={() => setConfirming('cancel')}
@@ -424,6 +466,7 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
                   </button>
                 )}
               </div>
+              )}
             </div>
           )}
 
@@ -461,9 +504,33 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
                     const value = Number(e.target.value);
                     setDiscountAmount(Number.isNaN(value) ? 0 : value);
                   }}
+                  min="0"
+                  step="0.01"
+                  aria-label="Discount in pounds"
                   className="w-24 px-2 py-1 text-right text-sm font-semibold bg-neutral-50 border border-neutral-200 rounded-xl"
                 />
               </div>
+
+              <fieldset className="pt-1">
+                <legend className="mb-2 text-xs font-semibold text-neutral-600">How did they pay?</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  {PAYMENT_METHODS.map(({ value, label }) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={paymentMethod === value}
+                      onClick={() => setPaymentMethod(value)}
+                      className={`min-h-[2.75rem] rounded-xl border-2 text-sm font-bold ${
+                        paymentMethod === value
+                          ? 'border-neutral-900 bg-neutral-900 text-white'
+                          : 'border-neutral-300 text-neutral-900'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
 
               <div className="flex items-center justify-between pt-1">
                 <span className="text-xs font-black uppercase tracking-widest text-neutral-800">
@@ -474,6 +541,12 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
                 </span>
               </div>
 
+              {checkoutFailed && (
+                <p role="alert" className="text-sm font-bold text-red-700">
+                  The payment wasn’t saved. Please try again.
+                </p>
+              )}
+
               <div className="flex gap-3 pt-2">
                 <button
                   onClick={() => setViewStep('workspace')}
@@ -483,7 +556,8 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
                 </button>
                 <button
                   onClick={handleConfirmPayment}
-                  className="flex-1 py-3 bg-neutral-900 text-white rounded-2xl text-xs font-black uppercase tracking-widest hover:bg-black transition-all"
+                  disabled={!paymentMethod || isTakingPayment}
+                  className="flex-1 py-3 bg-neutral-900 text-white disabled:bg-neutral-200 disabled:text-neutral-600 rounded-2xl text-xs font-black uppercase tracking-widest hover:bg-black transition-all"
                 >
                   Payment Received
                 </button>
@@ -495,10 +569,10 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
             <div className="mt-4 space-y-3 border-t border-neutral-100 pt-4">
               <div className="space-y-1">
                 <p className="text-sm font-semibold text-neutral-900">
-                  Receipt ready for {fullClient?.name || appointment.client?.name || 'Client'}.
+                  Payment recorded for {fullClient?.name || appointment.client?.name || 'Client'}.
                 </p>
                 <p className="text-xs text-neutral-500">
-                  Total paid £{(finalTotal / 100).toFixed(2)} on{' '}
+                  Total paid £{((appointment.amount_paid ?? finalTotal) / 100).toFixed(2)} on{' '}
                   {new Date().toLocaleDateString('en-GB')}
                 </p>
               </div>
@@ -509,8 +583,7 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
                   {recommendedDate.toLocaleDateString('en-GB')}
                 </p>
                 <p className="text-xs text-neutral-500">
-                  Reminder scheduled for{' '}
-                  {reminderDate.toLocaleDateString('en-GB')} if enabled.
+                  A reminder would show in the calendar from {reminderDate.toLocaleDateString('en-GB')}.
                 </p>
               </div>
 
@@ -523,9 +596,10 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
                 </button>
                 <button
                   onClick={handleSetReminder}
+                  disabled={isReminderSet}
                   className="flex-1 py-3 border-2 border-rose-200 text-rose-500 rounded-2xl text-xs font-black uppercase tracking-widest hover:bg-rose-50 transition-all"
                 >
-                  Set Reminder
+                  {isReminderSet ? 'Reminder set' : 'Set Reminder'}
                 </button>
               </div>
 
@@ -565,6 +639,25 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
             <p>
               This takes <strong>{bookingName}</strong>
               {bookingWhen && ` on ${bookingWhen}`} off the calendar and frees the time.
+            </p>
+          </ConfirmDialog>
+        )}
+        {confirming === 'undo' && (
+          <ConfirmDialog
+            title="Undo this payment?"
+            confirmLabel="Yes, undo payment"
+            keepLabel="Keep payment"
+            isDestructive
+            onConfirm={async () => {
+              await setCheckout(appointment.id, null);
+              setConfirming(null);
+              setViewStep('workspace');
+            }}
+            onKeep={() => setConfirming(null)}
+          >
+            <p>
+              £{((appointment.amount_paid ?? 0) / 100).toFixed(2)} comes off your takings and the visit goes back to not
+              finished. This doesn’t refund the client.
             </p>
           </ConfirmDialog>
         )}

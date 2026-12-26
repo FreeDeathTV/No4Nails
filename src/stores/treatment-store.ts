@@ -35,6 +35,7 @@ interface TreatmentState {
     price: number
   ) => TreatmentDuplicateCheckResult;
   toggleTreatmentActive: (id: string, status: boolean) => Promise<void>;
+  deleteTreatment: (id: string) => Promise<void>;
   clearTreatments: () => Promise<void>;
   
   // Colour Management
@@ -195,6 +196,16 @@ export const useTreatmentStore = create<TreatmentState>()(
       } catch (error) {
         console.error('Treatment Domain Store Update Error:', error);
       }
+    },
+
+    // Bookings keep their own copy of the name, price and length, so none of them change.
+    deleteTreatment: async (id: string) => {
+      await getLocalDb().transaction(async (tx) => {
+        await tx.query('UPDATE appointment_treatments SET treatment_id = NULL WHERE treatment_id = $1', [id]);
+        await tx.query('UPDATE appointments SET treatment_id = NULL WHERE treatment_id = $1', [id]);
+        await tx.query('DELETE FROM treatments WHERE id = $1', [id]);
+      });
+      await get().fetchTreatments();
     },
 
     clearTreatments: async () => {

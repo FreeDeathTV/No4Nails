@@ -141,6 +141,13 @@ export const SCHEMA_SQL = `
     updated_at TIMESTAMPTZ DEFAULT now() NOT NULL
   );
 
+  -- Checkout (ADR-028). Added separately so diaries made before it gain the columns.
+  -- completed_at is NULL until payment is taken. Money is in pence.
+  ALTER TABLE appointments ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+  ALTER TABLE appointments ADD COLUMN IF NOT EXISTS amount_paid INTEGER;
+  ALTER TABLE appointments ADD COLUMN IF NOT EXISTS discount INTEGER;
+  ALTER TABLE appointments ADD COLUMN IF NOT EXISTS payment_method TEXT;
+
   -- status uses appointment_treatment_status (NOT booking_status).
   -- Tracks service-delivery state per treatment line, not payment/approval.
   CREATE TABLE IF NOT EXISTS appointment_treatments (

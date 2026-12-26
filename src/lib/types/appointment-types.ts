@@ -13,6 +13,8 @@ export type BookingStatus =
   | 'rejected' 
   | 'cancelled';
 
+export type PaymentMethod = 'cash' | 'card' | 'bank' | 'other';
+
 export interface AppointmentTreatment {
   id: string;
   appointment_id: string;
@@ -46,6 +48,12 @@ export interface Appointment {
   // Stripe Integration (Roadmap Phase 7)
   stripe_payment_intent_id: string | null;
   medical_notes_acknowledged_at?: Date | string | null;
+
+  // Checkout (ADR-028). Money is in pence.
+  completed_at?: Date | string | null;
+  amount_paid?: number | null;
+  discount?: number | null;
+  payment_method?: PaymentMethod | null;
   
   notes: string | null;
   created_at: Date | string;

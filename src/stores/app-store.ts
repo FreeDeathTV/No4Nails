@@ -32,6 +32,8 @@ interface AppState {
   setSidebarOpen: (open: boolean) => void;
   addReminder: (reminder: AppReminder) => void;
   dismissReminder: (id: string) => void;
+  /** Reminders hold the client's name, so they go when the client is erased. */
+  forgetClient: (clientId: string) => void;
 }
 
 /**
@@ -79,6 +81,11 @@ export const useAppStore = create<AppState>()(
       dismissReminder: (id) =>
         set((state) => {
           state.reminders = state.reminders.filter((r) => r.id !== id);
+        }),
+
+      forgetClient: (clientId) =>
+        set((state) => {
+          state.reminders = state.reminders.filter((r) => r.client_id !== clientId);
         }),
     })),
     {

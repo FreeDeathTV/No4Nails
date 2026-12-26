@@ -23,11 +23,17 @@ export default function BookingsPage() {
   const router = useRouter();
   const setBookingToShow = useCalendarStore((state) => state.setBookingToShow);
   const [query, setQuery] = useState('');
-  const [selectedBooking, setSelectedBooking] = useState<BookingWithDetails | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // The calendar store is refreshed by every change, so an open booking is always up to date.
+  const appointments = useCalendarStore((state) => state.appointments);
+  const fetchAppointments = useCalendarStore((state) => state.fetchAppointments);
+  const selectedBooking =
+    appointments.find((a) => a.id === selectedId) ?? bookings.find((b) => b.id === selectedId) ?? null;
 
   useEffect(() => {
     fetchBookings();
-  }, [fetchBookings]);
+    fetchAppointments();
+  }, [fetchBookings, fetchAppointments]);
 
         // Filter out personal events and apply search query
   const handleViewInCalendar = (booking: BookingWithDetails) => {
@@ -109,12 +115,12 @@ export default function BookingsPage() {
               <div
                 key={b.id}
                 className="group p-6 rounded-3xl bg-white border border-neutral-200 shadow-sm hover:shadow-md hover:border-rose-200 transition-all cursor-pointer relative overflow-hidden"
-                onClick={() => setSelectedBooking(b)}
+                onClick={() => setSelectedId(b.id)}
               >
                 <div className="flex justify-between items-start mb-4">
                   <div>
                     <h3 className="font-black uppercase italic text-lg text-neutral-900 leading-tight">
-                      {b.client_name || b.client?.name || 'Unknown Client'}
+                      {b.client_name || b.client?.name || 'Deleted client'}
                     </h3>
                     <p className="text-[10px] font-black uppercase tracking-widest text-rose-400">
                       {b.treatments?.map((t) => t.name).join(', ') || 'No treatment'}
@@ -127,7 +133,7 @@ export default function BookingsPage() {
                     b.status === 'deposit_paid' && "bg-amber-50 border-amber-200 text-amber-600",
                     b.status === 'draft' && "bg-neutral-50 border-neutral-200 text-neutral-500"
                   )}>
-                    {b.status === 'deposit_paid' ? 'Pending' : b.status}
+                    {b.completed_at ? 'Paid' : b.status === 'deposit_paid' ? 'Pending' : b.status}
                   </div>
                 </div>
 
@@ -165,7 +171,7 @@ export default function BookingsPage() {
         <BookingCard
           appointment={selectedBooking}
           onClose={() => {
-            setSelectedBooking(null);
+            setSelectedId(null);
             fetchBookings(); // it may have been cancelled or changed
           }}
           onViewInCalendar={selectedBooking.start_time ? () => handleViewInCalendar(selectedBooking) : undefined}

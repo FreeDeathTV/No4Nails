@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { AppSidebar } from '@/components/layout/app-sidebar';
 import { PhoneTabBar } from '@/components/layout/phone-tab-bar';
+import { BackupNotice } from '@/components/layout/backup-notice';
 import { InstallNotice } from '@/components/layout/install-notice';
 import { UpdateNotice } from '@/components/layout/update-notice';
 import { DatabaseInUseError, openLocalDb } from '@/db';
@@ -75,6 +76,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
       >
         <InstallNotice />
+        <BackupNotice />
         {children}
       </main>
       <UpdateNotice />

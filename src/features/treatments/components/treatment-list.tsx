@@ -69,8 +69,8 @@ export function TreatmentList({ treatments, onEdit, onDelete }: TreatmentListPro
               </div>
 
               <div className="flex gap-1">
-                <button onClick={() => onEdit(item)} className="p-3 text-neutral-300 hover:text-rose-500 hover:bg-rose-50 rounded-2xl transition-all"><Edit2 size={18} /></button>
-                <button onClick={() => onDelete(item.id)} className="p-3 text-neutral-300 hover:text-red-500 hover:bg-red-50 rounded-2xl transition-all"><Trash2 size={18} /></button>
+                <button aria-label={`Edit ${item.name}`} onClick={() => onEdit(item)} className="p-3 text-neutral-500 hover:text-rose-500 hover:bg-rose-50 rounded-2xl transition-all"><Edit2 size={18} /></button>
+                <button aria-label={`Delete ${item.name}`} onClick={() => onDelete(item.id)} className="p-3 text-neutral-500 hover:text-red-500 hover:bg-red-50 rounded-2xl transition-all"><Trash2 size={18} /></button>
               </div>
             </div>
           </div>

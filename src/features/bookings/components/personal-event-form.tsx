@@ -1,12 +1,15 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { addMinutes, addDays, setHours, setMinutes, format, parseISO, isValid } from 'date-fns';
+import { addMinutes, addDays, differenceInMinutes, setHours, setMinutes, format, parseISO, isValid } from 'date-fns';
 
 import { useSettingsStore } from '@/stores/settings-store';
 import { useCalendarStore } from '@/stores/calendar-store';
 import { useBookingMutations } from '@/features/bookings/hooks/use-booking-mutations';
 import { formatTimeForInput } from '@/lib/utils/date-format-utils';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { isSlotClashing } from '@/lib/utils/clash-detection-utils';
+import type { BookingWithDetails } from '@/features/bookings/types/booking-types';
 import { cn } from '@/lib/utils/cn';
 import { ColourPicker } from '@/features/colours/components/colour-picker';
 
@@ -40,7 +43,7 @@ interface PersonalEventFormProps {
 
 export function PersonalEventForm({ initialStart, onSuccess }: PersonalEventFormProps) {
   const { settings } = useSettingsStore();
-  const { fetchAppointments } = useCalendarStore();
+  const { appointments, fetchAppointments } = useCalendarStore();
   const { createAppointment } = useBookingMutations();
 
   const [title, setTitle] = useState('');
@@ -52,6 +55,7 @@ export function PersonalEventForm({ initialStart, onSuccess }: PersonalEventForm
   const [colourId, setColourId] = useState<string | null>(null);
   const [showColourPicker, setShowColourPicker] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [clientsInTheWay, setClientsInTheWay] = useState<BookingWithDetails[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const selectedDuration = useMemo(
@@ -131,8 +135,12 @@ const isWorkingDay = (date: Date) => {
     return ranges;
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    save(false);
+  };
+
+  const save = async (overClients: boolean) => {
     setError(null);
 
     if (!title.trim()) {
@@ -191,6 +199,18 @@ const isWorkingDay = (date: Date) => {
           const itemsToCreate = kind === 'five_days'
             ? computeFiveDayRanges(baseStart)
             : [computeSingleEventRange(baseStart)];
+
+          const inTheWay = appointments.filter(
+            (a) =>
+              !a.is_personal &&
+              itemsToCreate.some((range) =>
+                isSlotClashing(range.start, differenceInMinutes(range.end, range.start), 0, [a])
+              )
+          );
+          if (inTheWay.length > 0 && !overClients) {
+            setClientsInTheWay(inTheWay);
+            return;
+          }
 
           for (const range of itemsToCreate) {
             await createAppointment({
@@ -349,6 +369,28 @@ const isWorkingDay = (date: Date) => {
       >
         {isSaving ? 'Saving…' : 'Save Personal Entry'}
       </button>
+
+      {clientsInTheWay.length > 0 && (
+        <ConfirmDialog
+          title="You have clients booked then"
+          confirmLabel="Yes, block it anyway"
+          keepLabel="Go back"
+          onConfirm={() => {
+            setClientsInTheWay([]);
+            return save(true);
+          }}
+          onKeep={() => setClientsInTheWay([])}
+        >
+          <ul className="list-disc pl-5 font-bold">
+            {clientsInTheWay.map((a) => (
+              <li key={a.id}>
+                {a.client_name ?? 'Client'}, {format(new Date(a.start_time as Date), 'EEE d MMM, h:mm a')}
+              </li>
+            ))}
+          </ul>
+          <p>Their bookings stay in the diary. Nobody is told or cancelled.</p>
+        </ConfirmDialog>
+      )}
     </form>
   );
 }

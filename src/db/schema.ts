@@ -198,6 +198,12 @@ export const appointments = pgTable('appointments', {
     withTimezone: true,
   }),
 
+  /** Set when payment is taken at checkout (ADR-028). Money is in pence. */
+  completed_at: timestamp('completed_at', { withTimezone: true }),
+  amount_paid: integer('amount_paid'),
+  discount: integer('discount'),
+  payment_method: text('payment_method'),
+
   created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });

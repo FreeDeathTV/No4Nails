@@ -6,7 +6,8 @@ import { useCalendarStore } from '@/stores/calendar-store';
 import { logger } from '@/lib/logger'; 
 import { isSlotClashing } from '@/lib/utils/clash-detection-utils';
 
-import type { BookingStatus, Appointment, AppointmentTreatment } from '@/lib/types/appointment-types';
+import { useClientStore } from '@/stores/client-store';
+import type { BookingStatus, Appointment, AppointmentTreatment, PaymentMethod } from '@/lib/types/appointment-types';
 import type { AppointmentNote, ClientNote } from '@/lib/types/note-types';
 
 export interface CreateAppointmentInput {
@@ -250,6 +251,44 @@ export function useBookingMutations() {
     }
   };
 
+  /** Records that a visit was paid for, or undoes it when `payment` is null (ADR-028). */
+  const setCheckout = async (
+    id: string,
+    payment: { amount_paid: number; discount: number; payment_method: PaymentMethod } | null
+  ) => {
+    try {
+      await getLocalDb().transaction(async (tx) => {
+        await tx.query(
+          `UPDATE appointments
+           SET completed_at = $2, amount_paid = $3, discount = $4, payment_method = $5, updated_at = now()
+               ${payment ? ", booking_status = 'confirmed'" : ''}
+           WHERE id = $1`,
+          [
+            id,
+            payment ? new Date().toISOString() : null,
+            payment?.amount_paid ?? null,
+            payment?.discount ?? null,
+            payment?.payment_method ?? null,
+          ]
+        );
+        await tx.query('UPDATE appointment_treatments SET status = $2 WHERE appointment_id = $1', [
+          id,
+          payment ? 'completed' : 'scheduled',
+        ]);
+        await tx.query(
+          `UPDATE clients
+           SET visit_count = (SELECT COUNT(*) FROM appointments WHERE client_id = clients.id AND completed_at IS NOT NULL)
+           WHERE id = (SELECT client_id FROM appointments WHERE id = $1)`,
+          [id]
+        );
+      });
+      await Promise.all([fetchAppointments(), useClientStore.getState().fetchClients()]);
+    } catch (error) {
+      logger.error('[TNR-ERROR] Checkout failed', { error });
+      throw error;
+    }
+  };
+
   const addAppointmentNote = async (appointmentId: string, tag: string, note: string) => {
     const db = getLocalDb();
 
@@ -420,6 +459,7 @@ export function useBookingMutations() {
   return {
     createAppointment,
     updateAppointment,
+    setCheckout,
     addAppointmentNote,
     addClientNote,
     acknowledgeMedicalNotes,

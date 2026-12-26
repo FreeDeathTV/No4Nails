@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import { getLocalDb } from '@/db';
+import { useAppStore } from '@/stores/app-store';
 import { logger } from '@/lib/logger';
 import type { Client, NewClient } from '@/lib/types/client-types';
 
@@ -119,12 +120,23 @@ export const useClientStore = create<ClientState>()(
     },
 
     deleteClient: async (id: string) => {
-      const db = getLocalDb();
-
       try {
-        await db.exec(`DELETE FROM clients WHERE id = '${id}'`);
+        // Everything about the person goes. Paid visits stay in the takings without a name (ADR-028).
+        await getLocalDb().transaction(async (tx) => {
+          const theirs = 'SELECT id FROM appointments WHERE client_id = $1';
+          await tx.query(`DELETE FROM client_notes WHERE client_id = $1 OR appointment_id IN (${theirs})`, [id]);
+          await tx.query(`DELETE FROM appointment_notes WHERE appointment_id IN (${theirs})`, [id]);
+          await tx.query(`DELETE FROM appointment_colours WHERE appointment_id IN (${theirs})`, [id]);
+          await tx.query('DELETE FROM appointments WHERE client_id = $1 AND completed_at IS NULL', [id]);
+          await tx.query(
+            'UPDATE appointments SET client_id = NULL, notes = NULL, medical_notes_acknowledged_at = NULL WHERE client_id = $1',
+            [id]
+          );
+          await tx.query('DELETE FROM clients WHERE id = $1', [id]);
+        });
+        useAppStore.getState().forgetClient(id);
         await get().fetchClients();
-        logger.info(`PGlite: Client ${id} deleted.`);
+        logger.info(`PGlite: Client ${id} erased.`);
       } catch (error) {
         logger.error('Client Store Delete Error:', { error });
         throw error;

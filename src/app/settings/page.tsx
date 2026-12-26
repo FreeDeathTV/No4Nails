@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import { SettingsForm } from "@/features/settings/components/settings-form";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -10,7 +10,7 @@ import { useBookingStore } from "@/stores/booking-store";
 import { useClientStore } from "@/stores/client-store";
 import { useTreatmentStore } from "@/stores/treatment-store";
 import { logger } from "@/lib/logger";
-import { exportData, importData } from "@/features/settings/utils/backup-utils";
+import { BackupSection } from "@/features/settings/components/backup-section";
 import { DeviceStatus } from "@/features/settings/components/device-status";
 
 /**
@@ -26,46 +26,6 @@ export default function SettingsPage() {
   const [wipeBookings, setWipeBookings] = useState(true);
   const [wipeClients, setWipeClients] = useState(false);
   const [wipeTreatments, setWipeTreatments] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const handleExport = async () => {
-    try {
-      setGlobalLoading(true);
-      await exportData();
-      // No alert needed, download triggers automatically
-    } catch (error) {
-      console.error("Export failed:", error);
-      alert("Failed to export data. See console for details.");
-    } finally {
-      setGlobalLoading(false);
-    }
-  };
-
-  const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const confirmed = window.confirm(
-      "WARNING: This will PERMANENTLY REPLACE all current data with the backup. This action cannot be undone. Are you sure?"
-    );
-
-    if (!confirmed) {
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      return;
-    }
-
-    try {
-      setGlobalLoading(true);
-      await importData(file);
-      // Page reloads in utils on success
-    } catch (error) {
-      console.error("Import failed:", error);
-      alert("Failed to import data: " + (error as Error).message);
-      setGlobalLoading(false);
-    } finally {
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
-  };
 
   const handleNuclearWipe = async () => {
     if (!wipeBookings && !wipeClients && !wipeTreatments) {
@@ -126,38 +86,7 @@ export default function SettingsPage() {
 
           <DeviceStatus />
 
-          {/* DATA BACKUP & RESTORE */}
-          <section className="rounded-2xl border border-neutral-200 bg-white p-6 phone:p-4 shadow-sm space-y-6">
-            <div>
-              <h2 className="font-black uppercase italic tracking-tight text-neutral-800">
-                Backup & Restore
-              </h2>
-              <p className="text-xs text-neutral-500 mt-1">
-                Save your data to a file or restore from a previous backup.
-              </p>
-            </div>
-
-            <div className="flex gap-4">
-              <Button onClick={handleExport} variant="outline" className="font-bold">
-                Export Data
-              </Button>
-              
-              <input 
-                type="file" 
-                ref={fileInputRef} 
-                onChange={handleImport} 
-                accept=".json" 
-                className="hidden" 
-              />
-              <Button 
-                onClick={() => fileInputRef.current?.click()} 
-                variant="outline" 
-                className="font-bold"
-              >
-                Import Data
-              </Button>
-            </div>
-          </section>
+          <BackupSection />
 
           {/* DEVELOPER TOOLS (Granular Wipe) */}
           <section className="rounded-2xl border-2 border-dashed border-rose-200 bg-rose-50/30 p-6 phone:p-4 space-y-6">

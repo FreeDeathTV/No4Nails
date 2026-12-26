@@ -135,11 +135,13 @@ export default function ClientsPage() {
             isDestructive
             onConfirm={handleProfileDelete}
             onKeep={() => setIsConfirmingDelete(false)}
-            failureMessage="Not deleted. A client with bookings or notes on record can’t be deleted yet."
           >
             <p>
-              <strong>{selectedClient.name}</strong> and their contact details will be removed. This can’t be undone.
+              <strong>{selectedClient.name}</strong>, their contact details, notes and any unpaid or upcoming bookings
+              will be removed. This can’t be undone.
             </p>
+            <p>Visits they’ve paid for stay in your takings, without their name.</p>
+            <p>Backups you’ve already saved will still include them.</p>
           </ConfirmDialog>
         )}
 

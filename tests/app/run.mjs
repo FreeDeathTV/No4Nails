@@ -79,6 +79,11 @@ const bookingCount = async (page, expected) => {
   assert.equal(await cards.count(), expected);
 };
 
+const restoreFrom = async (page, file) => {
+  await page.locator('input[type=file]').setInputFiles(file);
+  await page.getByRole('button', { name: 'Yes, replace it' }).click();
+};
+
 const step = async (name, run) => {
   try {
     const note = await run();
@@ -121,9 +126,10 @@ await step('A second tab is told the diary is already open', async () => {
 await step('A backup file downloads', async () => {
   await open(page, '/settings/');
   await shot(page, 'settings');
+  await page.getByRole('button', { name: 'Make one without a password' }).click();
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Export Data' }).click(),
+    page.getByRole('button', { name: 'Save backup file' }).click(),
   ]);
   await download.saveAs(backup);
   const { data } = JSON.parse(readFileSync(backup, 'utf8'));
@@ -162,8 +168,8 @@ await step('A damaged backup is refused and nothing is lost', async () => {
   const file = join(work, 'broken.json');
   writeFileSync(file, JSON.stringify(broken));
   await open(page, '/settings/');
-  await page.locator('input[type=file]').setInputFiles(file);
-  await page.waitForTimeout(1500);
+  await restoreFrom(page, file);
+  await page.getByText(/Nothing was changed/).waitFor({ timeout: 5000 });
   problems.length = 0; // the refusal is expected to log an error
   await bookingCount(page, 2);
   await open(page, '/clients/');
@@ -179,7 +185,7 @@ await step('A brand new device is fully restored from the backup file', async ()
   other.on('dialog', (d) => d.accept());
   await bookingCount(other, 0);
   await open(other, '/settings/');
-  await Promise.all([other.waitForEvent('load'), other.locator('input[type=file]').setInputFiles(backup)]);
+  await Promise.all([other.waitForEvent('load'), restoreFrom(other, backup)]);
   await bookingCount(other, 1);
   await open(other, '/clients/');
   await other.getByText("Sue O'Brien").first().waitFor({ timeout: 5000 });
@@ -308,8 +314,7 @@ await step('iPhone: cancelling, completing, removing and deleting all ask first'
   await tap('Delete client');
   await shot(phone, 'confirm-delete');
   await tap('Yes, delete client');
-  await dialog.getByRole('alert').waitFor(); // has a booking on record, so it is refused out loud
-  await tap('Keep client');
+  await phone.getByText("Sue O'Brien").first().waitFor({ state: 'detached' });
   await fresh.close();
 });
 await step('View in calendar opens the right week with the booking on screen (iPad and iPhone)', async () => {
@@ -332,7 +337,7 @@ await step('View in calendar opens the right week with the booking on screen (iP
     page.on('dialog', (d) => d.accept());
     await page.goto(`${BASE}/settings/`);
     await page.locator('input[type=file]').waitFor({ state: 'attached' });
-    await Promise.all([page.waitForEvent('load'), page.locator('input[type=file]').setInputFiles(file)]);
+    await Promise.all([page.waitForEvent('load'), restoreFrom(page, file)]);
 
     const link = (label) => page.getByRole('link', { name: label }).locator('visible=true').first();
     await link('Bookings').click();
@@ -432,6 +437,24 @@ await step('iPhone: a taken time is refused unless she chooses to double book, a
   await dialog.waitFor({ state: 'detached' });
   assert.ok(await phone.getByRole('button', { name: 'Send to client' }).isVisible(), 'the booking should still be open');
 
+  // A personal event over a client warns first.
+  await phone.locator('.sheet button').first().click();
+  await tap('Month');
+  // The month already showing is the one with the booking; its day has two bookings and a coloured dot.
+  await phone.locator('.grid button', { has: phone.locator('.bg-indigo-500') }).first().click();
+  await phone.getByText('Add a personal entry').click();
+  await phone.locator('form input[type=text], form input:not([type])').first().fill("Kid's dentist");
+  await phone.locator('form select').first().selectOption('day_off');
+  await phone.locator('form input[type=datetime-local], form input[type=time]').first().waitFor();
+  await tap('Save Personal Entry');
+  const warning = phone.getByRole('alertdialog');
+  await warning.getByText(/O'Brien/).first().waitFor();
+  await shot(phone, 'personal-clash');
+  await tap('Go back');
+  await phone.reload();
+  await phone.getByRole('button', { name: 'Next week' }).click();
+  await blocks.first().click();
+
   // On an iPad-sized screen both bookings are drawn, side by side, neither hiding the other.
   await phone.locator('.sheet button').first().click();
   await phone.setViewportSize({ width: 1024, height: 768 });
@@ -443,6 +466,122 @@ await step('iPhone: a taken time is refused unless she chooses to double book, a
   assert.equal(await cards.count(), 2);
   const [one, two] = [await cards.nth(0).boundingBox(), await cards.nth(1).boundingBox()];
   assert.ok(one.x + one.width <= two.x || two.x + two.width <= one.x, 'bookings must not cover each other');
+  await fresh.close();
+});
+await step('Checkout, takings, erasing a client, deleting a treatment and a locked backup', async () => {
+  const fresh = await playwright[engine].launch(engine === 'chromium' ? { channel: 'chrome', args: ['--no-sandbox'] } : {});
+  const device = await fresh.newContext({ viewport: { width: 1180, height: 820 }, timezoneId: 'Europe/London', locale: 'en-GB' });
+  const page = await device.newPage();
+  page.setDefaultTimeout(8000);
+  page.on('pageerror', (e) => problems.push(e.message));
+  const tap = (name) => page.getByRole('button', { name, exact: true }).click();
+  const go = (name) => page.locator('aside').getByRole('link', { name }).click();
+
+  // Two of Jane's bookings: one today, one next week.
+  const two = JSON.parse(readFileSync(backup, 'utf8'));
+  const today = new Date();
+  today.setHours(0, 5, 0, 0);
+  const [booking] = two.data.appointments;
+  const [line] = two.data.appointment_treatments;
+  const later = { ...booking, id: crypto.randomUUID() };
+  booking.start_time = today.toISOString();
+  two.data.appointments.push(later);
+  two.data.appointment_treatments.push({ ...line, id: crypto.randomUUID(), appointment_id: later.id });
+  const file = join(work, 'two.json');
+  writeFileSync(file, JSON.stringify(two));
+  await open(page, '/settings/');
+  await Promise.all([page.waitForEvent('load'), restoreFrom(page, file)]);
+
+  await open(page, '/budget/');
+  await page.getByText(/1 past booking hasn’t been checked out/).waitFor();
+  await go('Bookings');
+  await page.locator('h3', { hasText: 'Jane Smith' }).first().click();
+  await tap('Complete');
+  await tap('Yes, go to checkout');
+  assert.ok(await page.getByRole('button', { name: 'Payment Received' }).isDisabled(), 'must say how they paid');
+  await page.getByLabel('Discount in pounds').fill('5');
+  await tap('Card');
+  await shot(page, 'checkout');
+  await tap('Payment Received');
+  await page.getByText(/Total paid £25\.00/).waitFor();
+  await tap('Close');
+  await page.getByText('Paid', { exact: true }).waitFor();
+  await go('Budget');
+  const taken = page.locator('dt', { hasText: 'Taken this month' }).locator('+ dd');
+  await page.waitForFunction(() => document.querySelector('dd')?.textContent === '£25.00');
+  await shot(page, 'takings');
+
+  // A mistake can be undone, then redone.
+  const payAgain = async () => {
+    await tap('Complete');
+    await tap('Yes, go to checkout');
+    await tap('Cash');
+    await tap('Payment Received');
+    await page.getByText(/Total paid £30\.00/).waitFor();
+    await tap('Close');
+  };
+  await go('Bookings');
+  await page.locator('h3', { hasText: 'Jane Smith' }).first().click();
+  await page.getByText(/Paid £25\.00 by card/).waitFor();
+  await shot(page, 'paid');
+  await tap('Undo payment');
+  await tap('Yes, undo payment');
+  await payAgain();
+  await go('Clients');
+  await page.getByText('1 Visits').waitFor();
+
+  // Erase her: the paid visit keeps its money but not her name, and next week's booking goes.
+  await page.getByText('Jane Smith').first().click();
+  await tap('Delete client');
+  await tap('Yes, delete client');
+  await page.getByText('Jane Smith').first().waitFor({ state: 'detached' });
+  await go('Bookings');
+  await page.getByText('Deleted client').waitFor();
+  assert.equal(await page.locator('main h3').count(), 1);
+  await go('Budget');
+  await page.waitForFunction(() => document.querySelector('dd')?.textContent === '£30.00');
+  assert.equal(await taken.textContent(), '£30.00');
+
+  // Deleting the treatment she had changes the price list, not the takings.
+  await go('Treatments');
+  await tap(`Delete ${line.name}`);
+  await tap('Yes, delete treatment');
+  await page.getByRole('button', { name: `Delete ${line.name}`, exact: true }).waitFor({ state: 'detached' });
+
+  // A locked backup opens only with its password.
+  await go('Settings');
+  await page.getByLabel('Backup password').fill('purple cat eye');
+  assert.ok(await page.getByRole('button', { name: 'Make protected backup' }).isDisabled());
+  await page.getByLabel('Type it again').fill('purple cat eye');
+  await tap('Make protected backup');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save backup file' }).click()]);
+  const locked = join(work, 'locked.json');
+  await download.saveAs(locked);
+  const contents = readFileSync(locked, 'utf8');
+  assert.ok(!contents.includes('Brien') && !contents.includes('clients'), 'names must not be readable');
+  await page.locator('input[type=file]').setInputFiles(locked);
+  const unlock = page.getByLabel(/^Password for/);
+  await unlock.fill('wrong password');
+  await tap('Restore');
+  await tap('Yes, replace it');
+  await page.getByText(/doesn’t open this backup/).waitFor();
+  await shot(page, 'backup');
+  await unlock.fill('purple cat eye');
+  await tap('Restore');
+  await Promise.all([page.waitForEvent('load'), tap('Yes, replace it')]);
+  await go('Budget');
+  await page.waitForFunction(() => document.querySelector('dd')?.textContent === '£30.00');
+  assert.equal(await page.getByText(/last backup was/).count(), 0);
+
+  // Ten days later she is nagged, and can put it off.
+  await page.evaluate(() => localStorage.setItem('no4nails-last-backup', new Date(Date.now() - 10 * 864e5).toISOString()));
+  await go('Clients');
+  await page.getByText('Your last backup was 10 days ago.').waitFor();
+  await shot(page, 'nag');
+  await tap('Later');
+  await go('Bookings');
+  await page.waitForTimeout(300);
+  assert.equal(await page.getByText(/last backup was/).count(), 0);
   await fresh.close();
 });
 await step('Nothing was sent to any other website', () => assert.deepEqual([...strangers], []));

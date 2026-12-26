@@ -5,6 +5,8 @@ import { useTreatments } from '@/features/treatments/hooks/use-treatments';
 import { TreatmentList } from '@/features/treatments/components/treatment-list';
 import { TreatmentForm } from '@/features/treatments/components/treatment-form';
 import { ColourManagement } from '@/features/colours/components/colour-management';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { useTreatmentStore } from '@/stores/treatment-store';
 import { Search, Plus } from 'lucide-react';
 import { cn } from '@/lib/utils/cn';
 import type { Treatment } from '@/lib/types/treatment-types';
@@ -20,6 +22,9 @@ export default function TreatmentsPage() {
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingTreatment, setEditingTreatment] = useState<Treatment | undefined>(undefined);
+
+  const [deleting, setDeleting] = useState<Treatment | null>(null);
+  const deleteTreatment = useTreatmentStore((state) => state.deleteTreatment);
 
   const categories = [
     'All', 
@@ -94,7 +99,7 @@ export default function TreatmentsPage() {
               setEditingTreatment(treatment);
               setIsFormOpen(true);
             }}
-            onDelete={(id) => console.log('Delete', id)}
+            onDelete={(id) => setDeleting(treatments.find((t) => t.id === id) ?? null)}
           />
         </section>
 
@@ -104,6 +109,24 @@ export default function TreatmentsPage() {
         </section>
 
       </div>
+
+      {deleting && (
+        <ConfirmDialog
+          title="Delete this treatment?"
+          confirmLabel="Yes, delete treatment"
+          keepLabel="Keep treatment"
+          isDestructive
+          onConfirm={async () => {
+            await deleteTreatment(deleting.id);
+            setDeleting(null);
+          }}
+          onKeep={() => setDeleting(null)}
+        >
+          <p>
+            <strong>{deleting.name}</strong> comes off your price list. Bookings that already include it don’t change.
+          </p>
+        </ConfirmDialog>
+      )}
 
       {/* FORM SLIDEOVER */}
       {isFormOpen && (

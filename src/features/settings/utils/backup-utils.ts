@@ -1,4 +1,5 @@
 import { getLocalDb } from '@/db';
+import { isLockedBackup, lockBackup, unlockBackup } from './backup-crypto';
 
 const BACKUP_VERSION = 1;
 const LAST_BACKUP_KEY = 'no4nails-last-backup';
@@ -52,16 +53,21 @@ function downloadFile(file: File): void {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** Copies the whole diary into one file, locked if a password is given. Nothing is saved yet. */
+export async function prepareBackup(password: string | null): Promise<{ file: File; timestamp: string }> {
+  const backup = await createBackup();
+  const text = JSON.stringify(backup);
+  const contents = password ? JSON.stringify(await lockBackup(text, password)) : text;
+  const name = `no4nails-backup-${backup.timestamp.slice(0, 10)}.json`;
+  return { file: new File([contents], name, { type: 'application/json' }), timestamp: backup.timestamp };
+}
+
 /**
- * Saves the whole diary to one file. On an iPad or phone this opens the share
- * sheet, so the file can go to Files, iCloud or a computer.
+ * On an iPad or phone this opens the share sheet, so the file can go to Files, iCloud or a computer.
+ * Safari only allows that straight after a tap, which is why the file is prepared beforehand.
  * Returns false if the person closed the share sheet without saving.
  */
-export async function exportData(): Promise<boolean> {
-  const backup = await createBackup();
-  const name = `no4nails-backup-${backup.timestamp.slice(0, 10)}.json`;
-  const file = new File([JSON.stringify(backup, null, 2)], name, { type: 'application/json' });
-
+export async function saveBackup({ file, timestamp }: { file: File; timestamp: string }): Promise<boolean> {
   const isTouchDevice = navigator.maxTouchPoints > 1;
   if (isTouchDevice && navigator.canShare?.({ files: [file] })) {
     try {
@@ -74,8 +80,24 @@ export async function exportData(): Promise<boolean> {
     downloadFile(file);
   }
 
-  localStorage.setItem(LAST_BACKUP_KEY, backup.timestamp);
+  rememberBackup(timestamp);
   return true;
+}
+
+function rememberBackup(timestamp: string): void {
+  try {
+    localStorage.setItem(LAST_BACKUP_KEY, timestamp);
+  } catch {
+    // Only the reminder depends on this.
+  }
+}
+
+export async function needsPassword(file: File): Promise<boolean> {
+  try {
+    return isLockedBackup(JSON.parse(await file.text()));
+  } catch {
+    return false;
+  }
 }
 
 function parseBackup(text: string): BackupData {
@@ -98,8 +120,10 @@ function parseBackup(text: string): BackupData {
  * Replaces everything on this device with a backup file.
  * It all happens in one transaction: if any part fails, the current diary is kept.
  */
-export async function importData(file: File): Promise<void> {
-  const backup = parseBackup(await file.text());
+export async function importData(file: File, password?: string): Promise<void> {
+  let text = await file.text();
+  if (password) text = await unlockBackup(JSON.parse(text), password);
+  const backup = parseBackup(text);
 
   await getLocalDb().transaction(async (tx) => {
     for (const table of [...TABLES].reverse()) {
@@ -128,5 +152,6 @@ export async function importData(file: File): Promise<void> {
     }
   });
 
+  rememberBackup(backup.timestamp);
   window.location.reload();
 }

@@ -51,6 +51,10 @@ personal_title	text	Masked as “PA” in Professional Mode
 notes	text	Visit‑specific notes
 stripe_payment_intent_id	text	Optional
 medical_notes_acknowledged_at	timestamptz	Optional
+completed_at	timestamptz	Set when payment is taken at checkout; null until then (ADR 028)
+amount_paid	int	Pence actually taken, after any discount
+discount	int	Pence taken off
+payment_method	text	cash, card, bank or other
 created_at	timestamptz	Required
 updated_at	timestamptz	Required
 Total Block Calculation (ADR 012 + ADR 016):  
