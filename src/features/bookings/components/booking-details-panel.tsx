@@ -99,8 +99,8 @@ export function BookingDetailsPanel({ appointment, onClose }: BookingDetailsPane
   if (isLoading) {
     return (
       <Portal>
-        <div className="fixed inset-0 bg-neutral-900/40 backdrop-blur-sm flex items-center justify-center z-[120] p-4">
-          <div className="bg-white rounded-[3rem] border border-neutral-200 shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col">
+        <div className="sheet-backdrop fixed inset-0 bg-neutral-900/40 backdrop-blur-sm flex items-center justify-center z-[120] p-4">
+          <div className="sheet bg-white rounded-[3rem] border border-neutral-200 shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col">
             <div className="p-8">
               <p>Loading...</p>
             </div>
@@ -114,10 +114,10 @@ export function BookingDetailsPanel({ appointment, onClose }: BookingDetailsPane
     <>
       <Portal>
         <div
-          className="fixed inset-0 bg-neutral-900/40 backdrop-blur-sm flex items-center justify-center z-[120] p-4"
+          className="sheet-backdrop fixed inset-0 bg-neutral-900/40 backdrop-blur-sm flex items-center justify-center z-[120] p-4"
           onClick={onClose}
         >
-          <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-[3rem] border border-neutral-200 shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col">
+          <div onClick={(e) => e.stopPropagation()} className="sheet bg-white rounded-[3rem] border border-neutral-200 shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col">
             {/* Header */}
             <div className="p-8 pb-4">
               <div className="flex justify-between items-start mb-6">
@@ -253,10 +253,10 @@ export function BookingDetailsPanel({ appointment, onClose }: BookingDetailsPane
       {showTreatmentPicker && (
         <Portal>
           <div
-            className="fixed inset-0 bg-neutral-900/40 backdrop-blur-sm flex items-center justify-center z-[130] p-4"
+            className="sheet-backdrop fixed inset-0 bg-neutral-900/40 backdrop-blur-sm flex items-center justify-center z-[130] p-4"
             onClick={() => setShowTreatmentPicker(false)}
           >
-            <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-[3rem] border border-neutral-200 shadow-2xl max-w-md w-full max-h-[80vh] overflow-hidden flex flex-col">
+            <div onClick={(e) => e.stopPropagation()} className="sheet bg-white rounded-[3rem] border border-neutral-200 shadow-2xl max-w-md w-full max-h-[80vh] overflow-hidden flex flex-col">
               <div className="p-8 pb-4">
                 <div className="flex justify-between items-start mb-6">
                   <h2 className="text-2xl font-black uppercase italic tracking-tighter">
@@ -293,10 +293,10 @@ export function BookingDetailsPanel({ appointment, onClose }: BookingDetailsPane
       {showColourPicker && (
         <Portal>
           <div
-            className="fixed inset-0 bg-neutral-900/40 backdrop-blur-sm flex items-center justify-center z-[130] p-4"
+            className="sheet-backdrop fixed inset-0 bg-neutral-900/40 backdrop-blur-sm flex items-center justify-center z-[130] p-4"
             onClick={() => setShowColourPicker(false)}
           >
-            <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-[3rem] border border-neutral-200 shadow-2xl max-w-md w-full max-h-[80vh] overflow-hidden flex flex-col">
+            <div onClick={(e) => e.stopPropagation()} className="sheet bg-white rounded-[3rem] border border-neutral-200 shadow-2xl max-w-md w-full max-h-[80vh] overflow-hidden flex flex-col">
               <div className="p-8 pb-4">
                 <div className="flex justify-between items-start mb-6">
                   <h2 className="text-2xl font-black uppercase italic tracking-tighter">
@@ -322,10 +322,10 @@ export function BookingDetailsPanel({ appointment, onClose }: BookingDetailsPane
       {showBuilderColourPicker && (
         <Portal>
           <div
-            className="fixed inset-0 bg-neutral-900/40 backdrop-blur-sm flex items-center justify-center z-[130] p-4"
+            className="sheet-backdrop fixed inset-0 bg-neutral-900/40 backdrop-blur-sm flex items-center justify-center z-[130] p-4"
             onClick={() => setShowBuilderColourPicker(false)}
           >
-            <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-[3rem] border border-neutral-200 shadow-2xl max-w-md w-full max-h-[80vh] overflow-hidden flex flex-col">
+            <div onClick={(e) => e.stopPropagation()} className="sheet bg-white rounded-[3rem] border border-neutral-200 shadow-2xl max-w-md w-full max-h-[80vh] overflow-hidden flex flex-col">
               <div className="p-8 pb-4">
                 <div className="flex justify-between items-start mb-6">
                   <h2 className="text-2xl font-black uppercase italic tracking-tighter">

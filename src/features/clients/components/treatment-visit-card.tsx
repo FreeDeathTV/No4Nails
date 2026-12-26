@@ -219,15 +219,15 @@ export function TreatmentVisitCard({ visit, onClose }: TreatmentVisitCardProps) 
   return (
     <Portal>
       <div
-        className="fixed inset-0 z-[130] flex items-center justify-center bg-neutral-900/40 backdrop-blur-md p-4"
+        className="sheet-backdrop fixed inset-0 z-[130] flex items-center justify-center bg-neutral-900/40 backdrop-blur-md p-4"
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
       >
         <div
           ref={cardRef}
-          className="w-full max-w-2xl bg-white rounded-[2.5rem] border border-neutral-200 shadow-2xl overflow-hidden"
+          className="sheet w-full max-w-2xl bg-white rounded-[2.5rem] border border-neutral-200 shadow-2xl overflow-hidden"
         >
-        <div className="p-8 bg-neutral-50 border-b border-neutral-200 relative">
+        <div className="p-8 phone:p-5 bg-neutral-50 border-b border-neutral-200 relative">
           <button
             onClick={onClose}
             className="absolute top-6 right-6 p-2 rounded-full bg-white shadow-sm text-neutral-500 hover:text-rose-500 transition-colors"

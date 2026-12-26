@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import { PHONE_QUERY } from "./src/lib/utils/phone-query";
 
 const config: Config = {
   content: [
@@ -9,6 +10,7 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      screens: { phone: { raw: PHONE_QUERY } },
       colors: {
         // Aligned with TNR Palette Contract [cite: 49]
         border: "hsl(0 0% 89.8%)", 

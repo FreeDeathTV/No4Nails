@@ -79,7 +79,7 @@ export function MonthView({ cursorDate }: MonthViewProps) {
         ))}
       </div>
 
-      <div className="grid grid-cols-7 auto-rows-[minmax(96px,1fr)]">
+      <div className="grid grid-cols-7 auto-rows-[minmax(96px,1fr)] phone:auto-rows-[minmax(68px,1fr)]">
         {calendarDays.map((day) => {
           const key = format(day, 'yyyy-MM-dd');
           const dayAppointments = appointmentsByDay.get(key) || [];
@@ -106,7 +106,7 @@ export function MonthView({ cursorDate }: MonthViewProps) {
               key={day.toISOString()}
               onClick={() => handleDayClick(day)}
               className={cn(
-                'border border-neutral-100 p-2 md:p-3 flex flex-col gap-2 items-stretch justify-between text-left hover:bg-emerald-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900',
+                'border border-neutral-100 p-2 md:p-3 phone:p-1.5 flex flex-col gap-2 items-stretch justify-between text-left hover:bg-emerald-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900',
                 !isCurrentMonth && 'bg-neutral-50 text-neutral-300',
                 isToday(day) && 'ring-2 ring-neutral-900 ring-offset-2 ring-offset-white'
               )}
@@ -128,7 +128,7 @@ export function MonthView({ cursorDate }: MonthViewProps) {
                 {totalCount > 0 && (
                   <Badge
                     variant="secondary"
-                    className="text-[9px] px-2 py-0.5 rounded-full leading-none"
+                    className="phone:hidden text-[9px] px-2 py-0.5 rounded-full leading-none"
                   >
                     {totalCount}
                   </Badge>
@@ -148,7 +148,7 @@ export function MonthView({ cursorDate }: MonthViewProps) {
               </div>
 
               {personalAppointments.length > 0 && (
-                <div className="mt-1 space-y-0.5">
+                <div className="phone:hidden mt-1 space-y-0.5">
                   {personalAppointments
                     .filter((a) => a.personal_title)
                     .slice(0, 2)

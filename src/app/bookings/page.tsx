@@ -33,7 +33,7 @@ export default function BookingsPage() {
     const q = query.toLowerCase();
     // Check enhanced client data first, then fallback to legacy client data
     const clientName = (b.client_name || b.client?.name)?.toLowerCase() || '';
-    const treatmentName = b.treatment?.name?.toLowerCase() || '';
+    const treatmentName = b.treatments?.map((t) => t.name).join(' ').toLowerCase() || '';
     const status = b.status?.toLowerCase() || '';
 
     return (
@@ -44,11 +44,11 @@ export default function BookingsPage() {
   });
 
   return (
-    <div className="flex flex-col flex-1 p-6 md:p-10 bg-neutral-50 min-h-screen">
-      <div className="max-w-7xl mx-auto w-full space-y-10">
+    <div className="flex flex-col flex-1 p-6 md:p-10 phone:px-4 phone:py-6 bg-neutral-50 min-h-screen">
+      <div className="max-w-7xl mx-auto w-full space-y-10 phone:space-y-6">
 
         {/* HEADER */}
-        <header className="flex flex-col items-center text-center gap-3 py-4">
+        <header className="flex flex-col items-center text-center gap-3 py-4 phone:gap-1 phone:py-0">
           <h1 className="text-4xl font-black uppercase italic tracking-tighter text-neutral-900 leading-none flex items-center gap-2">
             <BookOpen className="text-rose-400" size={28} />
             Bookings <span className="text-rose-400">.</span>
@@ -108,7 +108,7 @@ export default function BookingsPage() {
                       {b.client_name || b.client?.name || 'Unknown Client'}
                     </h3>
                     <p className="text-[10px] font-black uppercase tracking-widest text-rose-400">
-                      {b.treatment?.name || 'General Treatment'}
+                      {b.treatments?.map((t) => t.name).join(', ') || 'No treatment'}
                     </p>
                   </div>
 
@@ -135,7 +135,7 @@ export default function BookingsPage() {
                     </span>
                     <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest">
                       {/* FIX: serviceDurationMinutes -> service_duration_minutes, bufferDurationMinutes -> buffer_duration_minutes */}
-                      ({b.treatment?.service_duration_minutes || 0}m + {b.buffer_duration_minutes || 0}m)
+                      ({b.treatments?.reduce((sum, t) => sum + t.duration_minutes, 0) || 0}m + {b.buffer_duration_minutes || 0}m)
                     </span>
                   </div>
                 </div>

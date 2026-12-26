@@ -68,7 +68,7 @@ export function CalendarHeader({
           </div>
 
           {/* BOTTOM ROW: CONTROLS */}
-          <div className="flex justify-between items-center gap-4 w-full">
+          <div className="flex flex-wrap justify-between items-center gap-4 w-full">
             <div className="flex items-center bg-neutral-100 p-1.5 rounded-2xl border border-neutral-200 shadow-inner">
               <button
                 className={`p-3 rounded-xl hover:bg-white ${accentHover} active:scale-95 transition-all text-neutral-500`}

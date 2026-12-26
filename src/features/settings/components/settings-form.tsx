@@ -115,7 +115,7 @@ export function SettingsForm({ initialData }: SettingsFormProps) {
           <CardTitle className="text-xl font-bold">Business Hours</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 phone:grid-cols-1 gap-4">
             <div className="space-y-2">
               <Label htmlFor="opening_time">Opening Time (24h)</Label>
               <Input

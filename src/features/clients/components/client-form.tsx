@@ -81,10 +81,10 @@ export function ClientForm({ onClose, client }: ClientFormProps) {
   };
 
   return (
-    <div className="fixed inset-0 bg-neutral-900/40 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
+    <div className="sheet-backdrop fixed inset-0 bg-neutral-900/40 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
       <form 
         onSubmit={handleSubmit} 
-        className="space-y-6 bg-white p-10 rounded-[3rem] border border-neutral-200 shadow-2xl max-w-lg w-full relative overflow-hidden"
+        className="sheet space-y-6 bg-white p-10 phone:p-6 phone:pb-8 rounded-[3rem] border border-neutral-200 shadow-2xl max-w-lg w-full relative overflow-hidden"
       >
         <div className="flex justify-between items-center mb-2">
           <h2 className="text-3xl font-black italic uppercase tracking-tighter">

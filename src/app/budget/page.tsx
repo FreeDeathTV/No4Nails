@@ -45,11 +45,11 @@ export default function BudgetPage() {
   }, [appointments, treatments]);
 
   return (
-    <div className="flex flex-col flex-1 p-6 md:p-10 bg-neutral-50 min-h-screen">
-      <div className="max-w-7xl mx-auto w-full space-y-10">
+    <div className="flex flex-col flex-1 p-6 md:p-10 phone:px-4 phone:py-6 bg-neutral-50 min-h-screen">
+      <div className="max-w-7xl mx-auto w-full space-y-10 phone:space-y-6">
 
         {/* HEADER */}
-        <header className="flex flex-col items-center text-center gap-3 py-4">
+        <header className="flex flex-col items-center text-center gap-3 py-4 phone:gap-1 phone:py-0">
           <h1 className="text-4xl font-black uppercase italic tracking-tighter text-neutral-900 leading-none">
             Financials <span className="text-rose-400">.</span>
           </h1>

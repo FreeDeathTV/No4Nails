@@ -249,3 +249,6 @@ If navigation behaviour appears inconsistent with STRUCTURE.md  or Navigation.md
 
 STOP ALL DEVELOPMENT  
 Enter Schema/Navigation Realignment Mode (Master Alignment Protocol v2.3).
+
+6. Phones
+On phones the sidebar is replaced by a bottom tab bar (ADR 027): Calendar, Bookings, Clients, Treatments, and More for Budget, Settings and Licence.

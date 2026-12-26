@@ -199,19 +199,19 @@ export function ClientCard({
   return (
     <div
       ref={cardRef}
-      className="bg-white rounded-[3rem] border border-neutral-200 shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col"
+      className="sheet bg-white rounded-[3rem] border border-neutral-200 shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col"
       onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >
       {/* Header Section */}
-      <div className="p-8 pb-4 bg-white">
+      <div className="p-8 pb-4 phone:p-5 bg-white">
         <div className="flex justify-between items-start mb-6">
           <div className="flex items-center gap-5">
-            <div className="w-20 h-20 bg-neutral-900 rounded-[2rem] flex items-center justify-center text-white font-black text-3xl italic tracking-tighter shadow-xl shadow-neutral-100">
+            <div className="w-20 h-20 phone:w-14 phone:h-14 phone:text-xl shrink-0 bg-neutral-900 rounded-[2rem] flex items-center justify-center text-white font-black text-3xl italic tracking-tighter shadow-xl shadow-neutral-100">
               {client.initials}
             </div>
             <div>
-              <h2 className="text-4xl font-black text-neutral-900 leading-none italic uppercase tracking-tighter">
+              <h2 className="text-4xl phone:text-2xl font-black text-neutral-900 leading-none italic uppercase tracking-tighter">
                 {client.name}
               </h2>
               <p className="text-neutral-400 font-bold tracking-widest uppercase text-xs mt-2">
@@ -246,7 +246,7 @@ export function ClientCard({
         </div>
       </div>
 
-      <div className="px-10 pb-10 pt-4 overflow-y-auto">
+      <div className="px-10 pb-10 pt-4 phone:px-5 phone:pb-6 overflow-y-auto">
         {appointment ? (
           <div className="space-y-6 mb-8">
             <div className="p-6 bg-rose-50/60 border border-rose-100 rounded-[2.5rem] space-y-4">

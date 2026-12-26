@@ -432,3 +432,9 @@ Date: 2026-12-26
 Supersedes ADR-05 (Supabase client, in docs/ADRs), ADR 015 (Supabase sync) and ADR 024 (change-log sync). Rejects ADR 025 (Supabase as primary database).
 
 See docs/ADRs/ADR-026-on-device-diary.md.
+
+ADR 027 — Phone Layout
+Status: Accepted
+Date: 2026-12-26
+
+See docs/ADRs/ADR-027-phone-layout.md.

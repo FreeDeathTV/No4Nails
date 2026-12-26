@@ -21,7 +21,7 @@ export function TreatmentList({ treatments, onEdit, onDelete }: TreatmentListPro
 
   return (
     <div className="space-y-6">
-      <div className="relative">
+      <div className="relative phone:hidden">
         <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-300" size={18} />
         <input 
           type="text" 
@@ -37,19 +37,22 @@ export function TreatmentList({ treatments, onEdit, onDelete }: TreatmentListPro
           <div 
             key={item.id} 
             className={cn(
-              "group bg-white border border-neutral-200 p-5 rounded-[2rem] flex items-center justify-between transition-all hover:border-rose-300",
+              "group bg-white border border-neutral-200 p-5 phone:p-4 rounded-[2rem] phone:rounded-3xl flex items-center justify-between transition-all hover:border-rose-300",
               !item.is_active && "opacity-60 grayscale"
             )}
           >
             <div className="flex items-center gap-5">
-              <div className="w-14 h-14 bg-rose-50 rounded-2xl flex items-center justify-center text-rose-400">
+              <div className="phone:hidden w-14 h-14 bg-rose-50 rounded-2xl flex items-center justify-center text-rose-400">
                 <Sparkles size={24} />
               </div>
               <div>
-                <h3 className="text-lg font-black text-neutral-900 italic uppercase tracking-tighter">
+                <h3 className="text-lg phone:text-base phone:leading-tight font-black text-neutral-900 italic uppercase tracking-tighter">
                   {item.name} <span className="ml-2 text-[9px] not-italic bg-neutral-100 px-2 py-0.5 rounded-full text-neutral-500">{item.shorthand}</span>
                 </h3>
                 <p className="text-[10px] font-black text-neutral-300 uppercase tracking-widest">{item.category}</p>
+                <p className="mt-1 text-sm font-bold text-neutral-700 sm:hidden">
+                  {item.service_duration_minutes} mins · £{(Number(item.price_default) / 100).toFixed(2)}
+                </p>
               </div>
             </div>
 

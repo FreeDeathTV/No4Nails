@@ -185,6 +185,49 @@ await step('A brand new device is fully restored from the backup file', async ()
   await other.getByText("Sue O'Brien").first().waitFor({ timeout: 5000 });
   await fresh.close();
 });
+await step('iPhone: book from the day view, see it at its real length, and reach every page', async () => {
+  const fresh = await playwright[engine].launch(engine === 'chromium' ? { channel: 'chrome', args: ['--no-sandbox'] } : {});
+  const { defaultBrowserType, ...iphone } = playwright.devices['iPhone SE'];
+  const device = await fresh.newContext({ ...iphone, timezoneId: 'Europe/London', locale: 'en-GB' });
+  const phone = await device.newPage();
+  phone.setDefaultTimeout(8000);
+  phone.on('pageerror', (e) => problems.push(e.message));
+  const tabs = phone.getByRole('navigation', { name: 'Main' });
+
+  await phone.goto(`${BASE}/clients/`);
+  await phone.getByRole('button', { name: 'New Client' }).click();
+  await phone.getByPlaceholder('Jane Smith').fill('Jane Smith');
+  await phone.getByPlaceholder('JS').fill('JS');
+  await phone.getByRole('button', { name: 'Register Client' }).click();
+  await phone.getByText('Jane Smith').first().waitFor();
+
+  await tabs.getByRole('link', { name: 'Calendar' }).click();
+  await phone.getByRole('button', { name: 'Next week' }).click();
+  await phone.getByRole('button', { name: 'Book 11:30 AM' }).click();
+  await phone.locator('form select').first().selectOption({ label: 'Jane Smith' });
+  await phone.locator('form input[type=checkbox]').nth(1).check(); // 90 minutes
+  await phone.getByRole('button', { name: 'Confirm Booking' }).click();
+  const block = phone.getByRole('button', { name: /Jane Smith.*11:30.1:00 PM/ });
+  const { height } = await block.boundingBox();
+  assert.ok(Math.abs(height - 120) < 3, `90 minutes should be 120px tall, not ${height}`);
+
+  await block.click();
+  await phone.getByText('£35.00').waitFor();
+  const complete = phone.getByRole('button', { name: 'Complete' });
+  await complete.scrollIntoViewIfNeeded();
+  assert.ok(await complete.isVisible());
+  await phone.locator('.sheet button').first().click();
+
+  for (const name of ['Bookings', 'Clients', 'Treatments']) await tabs.getByRole('link', { name }).click();
+  for (const [name, path] of [['Budget', '/budget/'], ['Settings', '/settings/'], ['Licence', '/settings/licensing/']]) {
+    await tabs.getByRole('button', { name: 'More' }).click();
+    await phone.getByRole('link', { name }).click();
+    await phone.waitForURL(BASE + path);
+    const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(overflow <= 0, `${name} is ${overflow}px too wide`);
+  }
+  await fresh.close();
+});
 await step('Nothing was sent to any other website', () => assert.deepEqual([...strangers], []));
 await step('No errors in the browser', () => assert.deepEqual([...new Set(problems)], []));
 

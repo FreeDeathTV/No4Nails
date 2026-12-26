@@ -70,7 +70,7 @@ export function TreatmentDuplicateModal(props: TreatmentDuplicateModalProps) {
     <div
       role="presentation"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
+      className="sheet-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/60"
     >
       <div
         role="dialog"
@@ -78,7 +78,7 @@ export function TreatmentDuplicateModal(props: TreatmentDuplicateModalProps) {
         aria-labelledby="modal-title"
         aria-describedby="modal-description"
         onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-lg shadow-xl w-full max-w-lg m-4 p-6 space-y-4"
+        className="sheet bg-white rounded-lg shadow-xl w-full max-w-lg m-4 phone:m-0 p-6 space-y-4"
       >
         <div className="space-y-2 text-center sm:text-left">
           <h2 id="modal-title" className="text-lg font-semibold">

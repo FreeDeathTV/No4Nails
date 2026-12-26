@@ -31,8 +31,8 @@ export function DayTapModal({ date, onClose, onSelectProfessional }: DayTapModal
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-      <Card className="w-full max-w-md bg-white border border-neutral-200 rounded-3xl overflow-hidden">
+    <div className="sheet-backdrop fixed inset-0 z-[80] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+      <Card className="sheet w-full max-w-md bg-white border border-neutral-200 rounded-3xl overflow-hidden">
         {step === 'choice' ? (
           <div className="p-6 space-y-4">
             <div className="flex items-center justify-between">

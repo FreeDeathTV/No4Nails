@@ -171,12 +171,12 @@ export function BookingForm({ selectedSlot, onClose, onSuccess }: BookingFormPro
   if (!settings) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+    <div className="sheet-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
       <div 
         ref={formRef}
-        className="w-full max-w-lg bg-white rounded-3xl shadow-2xl overflow-hidden border border-neutral-200 max-h-[90vh] flex flex-col"
+        className="sheet w-full max-w-lg bg-white rounded-3xl shadow-2xl overflow-hidden border border-neutral-200 max-h-[90dvh] flex flex-col"
       >
-        <form onSubmit={handleSubmit} className="p-8 space-y-6 overflow-y-auto">
+        <form onSubmit={handleSubmit} className="p-8 phone:p-5 phone:pb-0 space-y-6 overflow-y-auto">
           <div className="flex justify-between items-center">
             <h3 className="text-2xl font-black italic uppercase tracking-tighter text-neutral-900 leading-none">
               New Booking
@@ -269,7 +269,7 @@ export function BookingForm({ selectedSlot, onClose, onSuccess }: BookingFormPro
 
           {error && <p className="text-red-500 text-xs font-bold">{error}</p>}
 
-          <div className="flex gap-4 pt-4">
+          <div className="flex gap-4 pt-4 phone:sticky phone:bottom-0 phone:-mx-5 phone:border-t phone:border-neutral-200 phone:bg-white phone:p-4">
             <button type="button" onClick={onClose} className="flex-1 py-4 border-2 border-neutral-900 text-neutral-900 rounded-2xl font-black uppercase tracking-tighter hover:bg-neutral-50 transition-all">
               Back
             </button>

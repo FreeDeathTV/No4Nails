@@ -32,7 +32,7 @@ export function UpdateNotice() {
   };
 
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex items-center gap-4 rounded-2xl bg-neutral-900 p-4 text-sm text-white shadow-xl">
+    <div className="fixed bottom-4 right-4 phone:left-4 phone:justify-between phone:bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 flex items-center gap-4 rounded-2xl bg-neutral-900 p-4 text-sm text-white shadow-xl">
       A new version is ready.
       <button type="button" onClick={update} className="rounded-xl bg-white px-4 py-2 font-bold text-neutral-900">
         Update

@@ -175,16 +175,16 @@ export function BookingCard({ appointment, onClose }: BookingCardProps) {
   return (
     <Portal>
       <div
-        className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-md p-4 animate-in fade-in duration-200"
+        className="sheet-backdrop fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-md p-4 animate-in fade-in duration-200"
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
       >
         <div 
           ref={cardRef}
-          className="w-full max-w-md bg-white rounded-[2.5rem] overflow-hidden shadow-[0_32px_64px_rgba(225,29,72,0.25)] border border-rose-100"
+          className="sheet w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto bg-white rounded-[2.5rem] shadow-[0_32px_64px_rgba(225,29,72,0.25)] border border-rose-100"
         >
         {/* Header: Navigation Rose Palette */}
-        <div className="bg-[#FFF1F2] p-8 relative border-b border-rose-100">
+        <div className="bg-[#FFF1F2] p-8 phone:p-5 relative border-b border-rose-100">
           <button 
             onClick={onClose}
             className="absolute top-6 right-6 p-2 rounded-full bg-white shadow-sm text-rose-500 hover:scale-110 transition-transform"
@@ -253,7 +253,7 @@ export function BookingCard({ appointment, onClose }: BookingCardProps) {
         </div>
 
         {/* Content Body */}
-        <div className="p-8 space-y-6">
+        <div className="p-8 phone:p-5 space-y-6">
           <div className="grid grid-cols-2 gap-4">
             <div className="p-4 bg-neutral-50 rounded-2xl border border-neutral-100">
               <p className="text-[10px] font-black uppercase text-neutral-400 tracking-widest mb-1 flex items-center gap-1">
@@ -293,7 +293,7 @@ export function BookingCard({ appointment, onClose }: BookingCardProps) {
                 >
                   <option value="">Select Treatment...</option>
                   {allTreatments.map(t => (
-                    <option key={t.id} value={t.id}>{t.name} ({t.service_duration_minutes}m - ${t.price_default})</option>
+                    <option key={t.id} value={t.id}>{t.name} ({t.service_duration_minutes}m - £{(Number(t.price_default) / 100).toFixed(2)})</option>
                   ))}
                 </select>
                 <button
@@ -323,7 +323,7 @@ export function BookingCard({ appointment, onClose }: BookingCardProps) {
                 <div key={t.id} className="flex items-center justify-between p-3 bg-neutral-50 rounded-2xl border border-neutral-100">
                    <div>
                      <p className="text-sm font-bold text-neutral-900">{t.name}</p>
-                     <p className="text-xs text-neutral-500 font-medium">{t.duration_minutes}m • ${t.price}</p>
+                     <p className="text-xs text-neutral-500 font-medium">{t.duration_minutes}m • £{(Number(t.price) / 100).toFixed(2)}</p>
                    </div>
                    <button
                      onClick={() => removeTreatmentFromAppointment(t.id, appointment.id)}
@@ -510,11 +510,11 @@ export function BookingCard({ appointment, onClose }: BookingCardProps) {
       </div>
         {showClientProfile && fullClient ? (
           <div
-            className="fixed inset-0 bg-neutral-900/40 backdrop-blur-sm flex items-center justify-center z-[120] p-4"
+            className="sheet-backdrop fixed inset-0 bg-neutral-900/40 backdrop-blur-sm flex items-center justify-center z-[120] p-4"
             onClick={() => setShowClientProfile(false)}
             onMouseDown={(e) => e.stopPropagation()}
           >
-            <div onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-wrap" onClick={(e) => e.stopPropagation()}>
               <ClientCard
                 client={fullClient}
                 onClose={() => setShowClientProfile(false)}

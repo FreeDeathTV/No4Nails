@@ -17,7 +17,7 @@ export function InstallNotice() {
   if (!show) return null;
 
   return (
-    <div role="alert" className="m-4 ml-20 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+    <div role="alert" className="m-4 ml-20 phone:ml-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
       <strong>Install this before adding clients.</strong> Tap Share, then Add to Home Screen, and open it from
       there. Safari can delete a diary kept in a browser tab, and it won’t carry over to the installed app.
     </div>

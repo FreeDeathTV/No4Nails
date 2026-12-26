@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 // Absolute import as per AI-CONTRACT [cite: 46, 115, 141]
 import { useEffect } from 'react';
@@ -29,7 +29,7 @@ export default function CalendarRootPage() {
   }, [reminders, dismissReminder]);
 
   return (
-    <main className="p-4 bg-neutral-50 min-h-screen">
+    <main className="p-4 phone:p-0 bg-neutral-50 min-h-screen">
       <WeekView />
     </main>
   );

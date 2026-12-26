@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { AppSidebar } from '@/components/layout/app-sidebar';
+import { PhoneTabBar } from '@/components/layout/phone-tab-bar';
 import { InstallNotice } from '@/components/layout/install-notice';
 import { UpdateNotice } from '@/components/layout/update-notice';
 import { DatabaseInUseError, openLocalDb } from '@/db';
@@ -63,10 +64,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-dvh">
-      <AppSidebar />
+      <div className="phone:hidden">
+        <AppSidebar />
+      </div>
       <main
         className={cn(
           'flex-1 transition-all duration-500 ease-in-out min-w-0',
+          'phone:ml-0 phone:pb-[calc(4rem+env(safe-area-inset-bottom))]',
           isSidebarOpen ? 'ml-64' : 'ml-0'
         )}
       >
@@ -74,6 +78,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {children}
       </main>
       <UpdateNotice />
+      <PhoneTabBar />
     </div>
   );
 }

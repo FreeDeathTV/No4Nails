@@ -7,8 +7,8 @@ export default function LicensingPage() {
   const { isActivated, deviceId, activationKey, activate } = useLicensingStore();
 
   return (
-    <div className="flex flex-col flex-1 p-6 md:p-10 bg-neutral-50 min-h-screen">
-      <div className="max-w-3xl mx-auto w-full space-y-10">
+    <div className="flex flex-col flex-1 p-6 md:p-10 phone:px-4 phone:py-6 bg-neutral-50 min-h-screen">
+      <div className="max-w-3xl mx-auto w-full space-y-10 phone:space-y-6">
 
         {/* HEADER */}
         <header className="flex flex-col items-center text-center gap-3 py-4">

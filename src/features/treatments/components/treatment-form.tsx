@@ -122,7 +122,7 @@ export function TreatmentForm({ treatment, onClose }: TreatmentFormProps) {
     <div className="fixed inset-0 z-[110] flex justify-end">
       <div className="absolute inset-0 bg-neutral-900/60 backdrop-blur-sm" onClick={onClose} />
       <div className="relative w-full max-w-md bg-white h-full shadow-2xl flex flex-col animate-in slide-in-from-right">
-        <header className="p-8 border-b border-neutral-100 flex items-center justify-between">
+        <header className="p-8 phone:p-5 phone:pt-[calc(1.25rem+env(safe-area-inset-top))] border-b border-neutral-100 flex items-center justify-between">
           <h2 className="text-2xl font-black uppercase italic tracking-tighter">
             {treatment ? 'Edit' : 'New'} Service <span className="text-rose-400">.</span>
           </h2>

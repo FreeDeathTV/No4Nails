@@ -53,7 +53,7 @@ export function ClientList({ clients, onSelect, onCreateNew }: ClientListProps) 
 
       {/* CLIENT GRID */}
       {filteredClients.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 phone:gap-3">
           {filteredClients.map((client) => {
             // Logic: Scan notes for health flags to show an alert badge
             const hasMedicalAlert = client.notes?.toLowerCase().match(/allerg|med|health|doctor/);
@@ -62,9 +62,9 @@ export function ClientList({ clients, onSelect, onCreateNew }: ClientListProps) 
               <button 
                 key={client.id}
                 onClick={() => onSelect(client)}
-                className="bg-white border border-neutral-200 p-8 rounded-[3rem] text-left hover:border-rose-300 hover:shadow-xl hover:shadow-rose-500/5 transition-all active:scale-[0.97] group relative overflow-hidden"
+                className="bg-white border border-neutral-200 p-8 rounded-[3rem] phone:p-5 phone:rounded-3xl text-left hover:border-rose-300 hover:shadow-xl hover:shadow-rose-500/5 transition-all active:scale-[0.97] group relative overflow-hidden"
               >
-                <div className="flex justify-between items-start mb-6">
+                <div className="flex justify-between items-start mb-6 phone:mb-3">
                   <div className="w-14 h-14 bg-neutral-900 rounded-[1.5rem] flex items-center justify-center text-white font-black text-lg italic tracking-tighter group-hover:bg-rose-500 transition-colors shadow-lg shadow-neutral-100">
                     {client.initials}
                   </div>

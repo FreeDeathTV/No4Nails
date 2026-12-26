@@ -103,10 +103,10 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="flex flex-col flex-1 p-6 md:p-10 bg-neutral-50 min-h-screen">
-      <div className="max-w-5xl mx-auto w-full space-y-10">
+    <div className="flex flex-col flex-1 p-6 md:p-10 phone:px-4 phone:py-6 bg-neutral-50 min-h-screen">
+      <div className="max-w-5xl mx-auto w-full space-y-10 phone:space-y-6">
 
-        <header className="flex flex-col items-center text-center gap-3 py-4">
+        <header className="flex flex-col items-center text-center gap-3 py-4 phone:gap-1 phone:py-0">
           <h1 className="text-4xl font-black uppercase italic tracking-tighter text-neutral-900 leading-none">
             Settings <span className="text-rose-400">.</span>
           </h1>
@@ -117,7 +117,7 @@ export default function SettingsPage() {
 
         <div className="grid gap-6">
           {/* App Preferences */}
-          <section className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm space-y-6">
+          <section className="rounded-2xl border border-neutral-200 bg-white p-6 phone:p-4 shadow-sm space-y-6">
             <h2 className="font-black uppercase italic tracking-tight text-neutral-800">
               App Preferences
             </h2>
@@ -127,7 +127,7 @@ export default function SettingsPage() {
           <DeviceStatus />
 
           {/* DATA BACKUP & RESTORE */}
-          <section className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm space-y-6">
+          <section className="rounded-2xl border border-neutral-200 bg-white p-6 phone:p-4 shadow-sm space-y-6">
             <div>
               <h2 className="font-black uppercase italic tracking-tight text-neutral-800">
                 Backup & Restore
@@ -160,7 +160,7 @@ export default function SettingsPage() {
           </section>
 
           {/* DEVELOPER TOOLS (Granular Wipe) */}
-          <section className="rounded-2xl border-2 border-dashed border-rose-200 bg-rose-50/30 p-6 space-y-6">
+          <section className="rounded-2xl border-2 border-dashed border-rose-200 bg-rose-50/30 p-6 phone:p-4 space-y-6">
             <div>
               <h2 className="font-black uppercase italic tracking-tight text-rose-600">
                 Developer Tools

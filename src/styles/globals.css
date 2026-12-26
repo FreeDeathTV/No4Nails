@@ -51,3 +51,51 @@
 ::selection {
   @apply bg-rose-100 text-rose-900;
 }
+
+/* Safari zooms the whole page when you tap a field with text smaller than 16px. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Touch screens have no hover, so anything revealed on hover must simply be visible. */
+@media (hover: none) {
+  .group .group-hover\:opacity-100 {
+    opacity: 1;
+  }
+}
+
+/* On phones every pop-up is a sheet: full width, pinned to the bottom, scrolls inside itself. */
+@screen phone {
+  .sheet-backdrop {
+    align-items: flex-end;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .sheet,
+  .sheet-wrap {
+    width: 100%;
+    max-width: none;
+  }
+
+  .sheet {
+    max-height: calc(100dvh - env(safe-area-inset-top) - 1rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: 1.5rem 1.5rem 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  nav.sheet {
+    padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+  }
+
+  .text-\[9px\],
+  .text-\[10px\] {
+    font-size: 11px;
+  }
+}

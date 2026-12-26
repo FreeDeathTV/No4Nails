@@ -70,11 +70,11 @@ export default function ClientsPage() {
   }
 
   return (
-    <div className="flex flex-col flex-1 p-6 md:p-10 bg-neutral-50 min-h-screen">
-      <div className="max-w-7xl mx-auto w-full space-y-10">
+    <div className="flex flex-col flex-1 p-6 md:p-10 phone:px-4 phone:py-6 bg-neutral-50 min-h-screen">
+      <div className="max-w-7xl mx-auto w-full space-y-10 phone:space-y-6">
         
         {/* HEADER */}
-        <header className="flex flex-col items-center text-center gap-3 py-4">
+        <header className="flex flex-col items-center text-center gap-3 py-4 phone:gap-1 phone:py-0">
           <h1 className="text-4xl font-black uppercase italic tracking-tighter text-neutral-900 leading-none">
             Clients <span className="text-rose-400">.</span>
           </h1>
@@ -85,7 +85,7 @@ export default function ClientsPage() {
           {/* Header Action: Add New - Only shows if not currently editing */}
           <button
             onClick={handleCreateNew}
-            className="mt-6 bg-neutral-900 text-white px-10 py-4 rounded-[2rem] font-black uppercase italic tracking-tighter text-xs hover:bg-rose-500 transition-all shadow-xl shadow-neutral-200 active:scale-95"
+            className="phone:hidden mt-6 bg-neutral-900 text-white px-10 py-4 rounded-[2rem] font-black uppercase italic tracking-tighter text-xs hover:bg-rose-500 transition-all shadow-xl shadow-neutral-200 active:scale-95"
           >
             Add Client to Registry
           </button>
@@ -110,10 +110,10 @@ export default function ClientsPage() {
 
         {showProfile && selectedClient && (
           <div
-            className="fixed inset-0 bg-neutral-900/40 backdrop-blur-sm flex items-center justify-center z-[90] p-4"
+            className="sheet-backdrop fixed inset-0 bg-neutral-900/40 backdrop-blur-sm flex items-center justify-center z-[90] p-4"
             onClick={handleProfileClose}
           >
-            <div onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-wrap" onClick={(e) => e.stopPropagation()}>
               <ClientCard
                 client={selectedClient}
                 onClose={handleProfileClose}

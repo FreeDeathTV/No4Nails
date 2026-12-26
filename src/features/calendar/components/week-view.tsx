@@ -10,10 +10,14 @@ import { CalendarRibbon } from './calendar-ribbon';
 import { AppointmentCard } from '@/features/bookings/components/appointment-card'; 
 import { BookingForm } from '@/features/bookings/components/booking-form';
 import { MonthView } from './month-view';
+import { DayView } from './day-view';
+import { PhoneCalendarHeader } from './phone-calendar-header';
+import { useIsPhone } from '@/lib/utils/use-is-phone';
 import { Eye, EyeOff } from 'lucide-react';
 import {
   startOfWeek,
   addDays,
+  isSameDay,
   isToday,
   setHours,
   setMinutes,
@@ -32,6 +36,7 @@ export function WeekView() {
   const fetchAppointments = useCalendarStore((s) => s.fetchAppointments);
   const selectedDate = useCalendarStore((s) => s.selectedDate);
   const { settings } = useSettingsStore();
+  const isPhone = useIsPhone();
 
   const [cursorDate, setCursorDate] = useState(new Date());
   const [showBooking, setShowBooking] = useState(false);
@@ -72,11 +77,58 @@ export function WeekView() {
     return 'grid-cols-[repeat(15,1fr)_repeat(6,0.5fr)]';
   }, [viewMode]);
 
+  // Phones scroll the whole page, so a new view must start at its top.
+  useEffect(() => {
+    if (isPhone) window.scrollTo(0, 0);
+  }, [isPhone, viewMode]);
+
   // FIXED: Consolidated Close logic to satisfy BookingForm onClose prop requirement
   const handleCloseBooking = () => {
     setShowBooking(false);
     setSelectedSlot(null);
   };
+
+  const bookingForm = viewMode !== 'month' && showBooking && selectedSlot && (
+      <BookingForm
+        selectedSlot={selectedSlot}
+        onClose={handleCloseBooking}
+        onSuccess={() => {
+          handleCloseBooking();
+          fetchAppointments();
+        }}
+      />
+    );
+
+  if (isPhone) {
+    const isMonth = viewMode === 'month';
+    return (
+      <div className="bg-white">
+        <PhoneCalendarHeader
+          date={cursorDate}
+          onDateChange={setCursorDate}
+          isMonth={isMonth}
+          onViewChange={setViewMode}
+          hasBookings={(day) =>
+            appointments.some((a) => a.start_time && isSameDay(new Date(a.start_time as Date | string), day))
+          }
+        />
+        {isMonth ? (
+          <MonthView cursorDate={cursorDate} />
+        ) : (
+          <DayView
+            date={cursorDate}
+            bookings={appointments}
+            onDateChange={setCursorDate}
+            onSelectSlot={(slot) => {
+              setSelectedSlot(slot);
+              setShowBooking(true);
+            }}
+          />
+        )}
+        {bookingForm}
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col h-screen bg-neutral-50 overflow-hidden">
@@ -193,16 +245,7 @@ export function WeekView() {
         )}
       </div>
 
-      {viewMode !== 'month' && showBooking && selectedSlot && (
-        <BookingForm
-          selectedSlot={selectedSlot}
-          onClose={handleCloseBooking}
-          onSuccess={() => {
-            handleCloseBooking();
-            fetchAppointments();
-          }}
-        />
-      )}
+      {bookingForm}
     </div>
   );
 }
