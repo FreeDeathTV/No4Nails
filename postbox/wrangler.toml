@@ -5,4 +5,4 @@ compatibility_date = "2026-09-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "no4nails-postbox"
-database_id = "fill-in-after-creating-it"
+database_id = "30e9a9cd-886f-40fc-bbb7-005db26507ae"

@@ -11,12 +11,16 @@ The small online service behind client booking (ADR-029). It holds a price list,
     npm run test:booking     # a client and a nail tech, in real browsers
     npm run build            # afterwards, to build the normal app again
 
-## Put it online (Cloudflare)
+## Where it runs now
 
-Needs a Cloudflare account. From this folder:
+`https://no4nails-postbox.deathbyanyothername.workers.dev`, with its database fixed to the EU. The app finds it through `NEXT_PUBLIC_POSTBOX_URL`, set on the test site.
+
+## Put another one online (Cloudflare)
+
+Needs a Cloudflare account, and your own database id in `wrangler.toml`. From this folder:
 
     npx wrangler login
-    npx wrangler d1 create no4nails-postbox        # copy the id into wrangler.toml
+    npx wrangler d1 create no4nails-postbox --jurisdiction eu        # copy the id into wrangler.toml
     npx wrangler d1 execute no4nails-postbox --remote --file schema.sql
     npx wrangler secret put SETUP_CODE             # stops strangers opening their own pages on it
     npx wrangler deploy
