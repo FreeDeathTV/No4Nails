@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { PreviewBar } from '@/features/online-booking/components/preview-bar';
 
 export const metadata: Metadata = {
   title: 'Book an appointment',
@@ -8,5 +9,10 @@ export const metadata: Metadata = {
 };
 
 export default function BookLayout({ children }: { children: React.ReactNode }) {
-  return <main className="mx-auto min-h-dvh w-full max-w-lg px-4 py-8">{children}</main>;
+  return (
+    <>
+      <PreviewBar />
+      <main className="mx-auto min-h-dvh w-full max-w-lg px-4 py-8">{children}</main>
+    </>
+  );
 }

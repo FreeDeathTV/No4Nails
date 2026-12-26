@@ -78,13 +78,25 @@ await step('She switches on online booking and gets a link', async () => {
   await tech.getByLabel(/Phone or email clients/).fill('07700 900555');
   await tap(tech, 'Switch on online booking');
   await tech.getByText('Your booking page is on', { exact: true }).waitFor();
-  link = await tech.getByRole('link', { name: 'See your page' }).getAttribute('href');
+  link = (await tech.getByText(/^http.*\/book\/#/).textContent()).trim();
   await shot(tech, 'settings');
+});
+
+await step('She looks at her page as a client sees it, and gets back to her app', async () => {
+  const pages = tech.context().pages().length;
+  await tech.getByRole('link', { name: 'See your page' }).click();
+  await tech.getByRole('heading', { name: 'The Nail Room' }).waitFor();
+  await tech.getByText('This is what clients see.').waitFor();
+  assert.equal(tech.context().pages().length, pages, 'must not open a second tab');
+  await shot(tech, 'preview');
+  await tap(tech, 'Back to my app');
+  await tech.getByText('Your booking page is on', { exact: true }).waitFor();
 });
 
 await step('A client sees free times, today included, and asks for one', async () => {
   await client.goto(link);
   await client.getByRole('heading', { name: 'The Nail Room' }).waitFor();
+  assert.equal(await client.getByText('Back to my app').count(), 0, 'clients must not see the way into the app');
   const label = await fillIn(client, { name: "Sue O'Brien", phone: '07700 900123', message: "Don't like acetone" });
   if (!isLate) assert.match(label, /^Today at/);
   await shot(client, 'form');

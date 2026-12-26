@@ -103,7 +103,7 @@ export function OnlineBookingSettings() {
             <button type="button" onClick={handleShare} className={main}>
               Share the link
             </button>
-            <a href={link} target="_blank" rel="noopener noreferrer" className={other}>
+            <a href={`/book/?preview#${config.shop_id}`} className={other}>
               See your page
             </a>
           </div>

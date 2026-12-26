@@ -110,7 +110,8 @@ export function VisitStatus({ shop, id, secret, menu, reloadMenu }: VisitStatusP
   };
 
   const handleKeepLink = async () => {
-    const url = window.location.href;
+    const { origin, pathname, hash } = window.location;
+    const url = `${origin}${pathname}${hash}`; // without ?preview, which is only for the nail tech
     try {
       if (navigator.share) await navigator.share({ title: `Appointment at ${menu.name}`, url });
       else {
