@@ -8,7 +8,7 @@
   "main": "dist/electron/main.cjs",
   "homepage": "./",
   "scripts": {
-    "dev": "npm run prebuild && concurrently \"next dev\" \"wait-on http://localhost:3000/_next/static/chunks/main-app.js && electron .\"",
+    "dev": "npm run prebuild && concurrently \"next dev\" \"wait-on http://localhost:3000 && electron .\"",
     "dev:web": "next dev",
     "dev:electron": "electron .",
     "prebuild": "npx tsc src/electron/main.ts src/electron/preload.ts --outDir dist/electron --lib es2020 --module commonjs --target es2020 --skipLibCheck --esModuleInterop --declaration false && node -e \"const fs=require('fs'),path=require('path');['main','preload'].forEach(n=>{const js=path.join('dist','electron',n+'.js');if(fs.existsSync(js))fs.renameSync(js,path.join('dist','electron',n+'.cjs'));});\"",

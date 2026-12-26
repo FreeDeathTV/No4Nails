@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useClientStore } from '@/stores/client-store';
 import { useSettingsStore } from '@/stores/settings-store';
 import { clients } from '@/db/schema';
+import { isElectronEnvironment } from '@/lib/environment';
 
 /**
  * Debug component to test database operations
@@ -56,6 +57,11 @@ export function DebugDbTest() {
     try {
       console.log('[TNR-DEBUG] Starting direct database test...');
       
+      // Only test direct database in Electron environment
+      if (!isElectronEnvironment()) {
+        throw new Error('Direct database test only available in Electron environment');
+      }
+
       // Use bridge for direct database operations
       const bridge = (window as any).dbBridge;
       if (!bridge) {

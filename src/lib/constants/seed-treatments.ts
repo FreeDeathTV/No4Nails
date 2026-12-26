@@ -1,5 +1,6 @@
 import { treatments } from '@/db/schema';
 import { NewTreatment } from '@/lib/types/treatment-types';
+import { supabase } from '@/lib/supabase/client';
 
 /**
  * SEED TREATMENTS CONSTANT
@@ -44,42 +45,78 @@ export const SEED_DATA: NewTreatment[] = [
 export async function seedTreatments(db?: any) {
   console.log('[TNR-DEBUG] seedTreatments: Starting treatment seeding...');
   
-  // Use provided db if available, else fallback (breaks circular dependency)
-  const client = db ?? await (await import('@/db')).getDb();
+  // Check if we're in Electron environment (has dbBridge)
+  const bridge = (window as any).dbBridge;
   
-  if (!client) {
-    console.warn('[TNR-WARN] seedTreatments: Database not available, skipping seed');
-    return;
-  }
-
-  console.log('[TNR-DEBUG] seedTreatments: Database connection successful');
-
-  try {
-    console.log('[TNR-DEBUG] seedTreatments: Checking if seeding needed...');
-    // Use raw SQL for better performance and to avoid potential circular issues
-    const countRes = await client.query('SELECT COUNT(*) FROM treatments');
-    const count = parseInt(countRes.rows[0].count);
-    console.log('[TNR-DEBUG] seedTreatments: Existing treatments count:', count);
+  if (bridge) {
+    // Electron environment - use local PGLite
+    console.log('[TNR-DEBUG] seedTreatments: Using local PGLite database');
     
-    if (count > 0) {
-      console.log('✅ Treatments already present, seed skipped.');
-      return;
+    try {
+      console.log('[TNR-DEBUG] seedTreatments: Checking if seeding needed...');
+      const countRes = await bridge.query('SELECT COUNT(*) FROM treatments');
+      const count = parseInt(countRes.rows[0].count);
+      console.log('[TNR-DEBUG] seedTreatments: Existing treatments count:', count);
+      
+      if (count > 0) {
+        console.log('✅ Treatments already present, seed skipped.');
+        return;
+      }
+
+      console.log('[TNR-DEBUG] seedTreatments: Executing inserts...');
+      
+      // Generate UUIDs for each treatment and insert with proper syntax
+      for (const treatment of SEED_DATA) {
+        const id = crypto.randomUUID();
+        await bridge.exec(`
+          INSERT INTO treatments (id, name, shorthand, category, service_duration_minutes, price_default, is_active, code) 
+          VALUES ('${id}', '${treatment.name}', '${treatment.shorthand}', '${treatment.category}', ${treatment.service_duration_minutes}, '${treatment.price_default}', ${treatment.is_active ? 'true' : 'false'}, '${treatment.code}')
+          ON CONFLICT (code) DO NOTHING;
+        `);
+      }
+
+      console.log('✅ Treatments seed applied (idempotent).');
+    } catch (error) {
+      console.error('❌ Seed Error:', error);
     }
-
-    console.log('[TNR-DEBUG] seedTreatments: Executing inserts...');
-    // Use raw SQL for seeding to avoid potential circular dependency issues
-    const insertValues = SEED_DATA.map(t => 
-      `('${t.name}', '${t.shorthand}', '${t.category}', ${t.service_duration_minutes}, '${t.price_default}', ${t.is_active ? 'true' : 'false'}, '${t.code}')`
-    ).join(', ');
+  } else {
+    // Localhost development - use Supabase
+    console.log('[TNR-DEBUG] seedTreatments: Using Supabase cloud database');
     
-    await client.exec(`
-      INSERT INTO treatments (name, shorthand, category, service_duration_minutes, price_default, is_active, code) 
-      VALUES ${insertValues}
-      ON CONFLICT (code) DO NOTHING;
-    `);
+    try {
+      console.log('[TNR-DEBUG] seedTreatments: Checking if seeding needed...');
+      const { data: countData, error: countError } = await supabase
+        .from('treatments')
+        .select('id', { count: 'exact', head: true });
+      
+      if (countError) {
+        throw countError;
+      }
+      
+      console.log('[TNR-DEBUG] seedTreatments: Existing treatments count:', countData?.length || 0);
+      
+      if ((countData?.length || 0) > 0) {
+        console.log('✅ Treatments already present, seed skipped.');
+        return;
+      }
 
-    console.log('✅ Treatments seed applied (idempotent).');
-  } catch (error) {
-    console.error('❌ Seed Error:', error);
+      console.log('[TNR-DEBUG] seedTreatments: Executing inserts...');
+      
+      // Insert treatments one by one to handle conflicts properly
+      for (const treatment of SEED_DATA) {
+        const { error } = await supabase
+          .from('treatments')
+          .insert([treatment])
+          .eq('code', treatment.code);
+        
+        if (error && !error.message.includes('duplicate key')) {
+          console.warn(`[TNR-WARN] Failed to insert treatment ${treatment.code}:`, error);
+        }
+      }
+
+      console.log('✅ Treatments seed applied (idempotent).');
+    } catch (error) {
+      console.error('❌ Seed Error:', error);
+    }
   }
 }

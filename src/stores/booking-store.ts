@@ -42,7 +42,7 @@ export const useBookingStore = create<BookingStore>((set) => ({
         SELECT 
           a.id,
           a.start_time,
-          a.status,
+          a.booking_status,
           a.is_personal,
           a.personal_title,
           a.buffer_duration_minutes,
@@ -55,7 +55,15 @@ export const useBookingStore = create<BookingStore>((set) => ({
           a.updated_at,
           c.id as client_id,
           c.name as client_name,
-          c.initials as client_initials
+          c.initials as client_initials,
+          c.phone as client_phone,
+          c.notes as client_notes,
+          c.visit_count as client_visit_count,
+          c.preferred_rebooking_interval_weeks as client_preferred_rebooking_interval_weeks,
+          c.portal_enabled as client_portal_enabled,
+          c.login_passcode_hash as client_login_passcode_hash,
+          c.login_token as client_login_token,
+          c.last_login_at as client_last_login_at
         FROM appointments a
         LEFT JOIN clients c ON a.client_id = c.id
         ORDER BY a.start_time

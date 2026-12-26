@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { clients, settings } from '@/db/schema';
+import { isElectronEnvironment } from '@/lib/environment';
 
 /**
  * Minimal database test that bypasses all mutation tracking
@@ -20,6 +21,11 @@ export function MinimalDbTest() {
     try {
       console.log('[TNR-MINIMAL] Starting minimal database test...');
       
+      // Only test direct database in Electron environment
+      if (!isElectronEnvironment()) {
+        throw new Error('Direct database test only available in Electron environment');
+      }
+
       // Use bridge for database operations
       const bridge = (window as any).dbBridge;
       if (!bridge) {
@@ -65,6 +71,11 @@ export function MinimalDbTest() {
     try {
       console.log('[TNR-MINIMAL] Starting settings test...');
       
+      // Only test settings in Electron environment
+      if (!isElectronEnvironment()) {
+        throw new Error('Settings test only available in Electron environment');
+      }
+
       // Use bridge for database operations
       const bridge = (window as any).dbBridge;
       if (!bridge) {
@@ -110,6 +121,11 @@ export function MinimalDbTest() {
     try {
       console.log('[TNR-MINIMAL] Starting query test...');
       
+      // Only test query in Electron environment
+      if (!isElectronEnvironment()) {
+        throw new Error('Query test only available in Electron environment');
+      }
+
       // Use bridge for database operations
       const bridge = (window as any).dbBridge;
       if (!bridge) {

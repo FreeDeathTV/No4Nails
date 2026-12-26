@@ -143,12 +143,37 @@ export function WeekView() {
                                   .filter((a) => {
                                     if (!a.start_time) return false;
                                     const start = new Date(a.start_time as string | number | Date);
-                                    return (
-                                      start.getHours() === hour &&
+                                    
+                                    // Check if this appointment should appear in this time slot
+                                    // An appointment appears in a time slot if the appointment overlaps with that hour
+                                    
+                                    const isSameDay = (
                                       start.getDate() === day.getDate() &&
                                       start.getMonth() === day.getMonth() &&
                                       start.getFullYear() === day.getFullYear()
                                     );
+                                    
+                                    if (!isSameDay) return false;
+                                    
+                                    // Calculate total duration including buffer
+                                    const serviceDuration = a.treatments?.reduce((sum, t) => sum + t.duration_minutes, 0) || a.treatment?.service_duration_minutes || 60;
+                                    const bufferDuration = a.buffer_duration_minutes || 0;
+                                    const totalMinutes = serviceDuration + bufferDuration;
+                                    
+                                    // Calculate appointment end time
+                                    const appointmentEnd = new Date(start.getTime() + totalMinutes * 60000);
+                                    
+                                    // Calculate the time slot boundaries for this hour
+                                    const slotStart = setHours(setMinutes(day, 0), hour);
+                                    const slotEnd = setHours(setMinutes(day, 59), hour);
+                                    
+                                    // Check if appointment overlaps with this time slot
+                                    // Appointment overlaps if:
+                                    // - Appointment starts before the slot ends AND
+                                    // - Appointment ends after the slot starts
+                                    const overlaps = start < slotEnd && appointmentEnd > slotStart;
+                                    
+                                    return overlaps;
                                   })
                                   .map((a) => (
                                     <AppointmentCard key={a.id} appointment={a} />

@@ -25,13 +25,14 @@ export default function BookingsPage() {
     fetchBookings();
   }, [fetchBookings]);
 
-  // Filter out personal events and apply search query
+        // Filter out personal events and apply search query
   const filtered = bookings.filter((b: BookingWithDetails) => {
     // FIX: isPersonal -> is_personal
     if (b.is_personal) return false;
     
     const q = query.toLowerCase();
-    const clientName = b.client?.name?.toLowerCase() || '';
+    // Check enhanced client data first, then fallback to legacy client data
+    const clientName = (b.client_name || b.client?.name)?.toLowerCase() || '';
     const treatmentName = b.treatment?.name?.toLowerCase() || '';
     const status = b.status?.toLowerCase() || '';
 
@@ -104,7 +105,7 @@ export default function BookingsPage() {
                 <div className="flex justify-between items-start mb-4">
                   <div>
                     <h3 className="font-black uppercase italic text-lg text-neutral-900 leading-tight">
-                      {b.client?.name || 'Unknown Client'}
+                      {b.client_name || b.client?.name || 'Unknown Client'}
                     </h3>
                     <p className="text-[10px] font-black uppercase tracking-widest text-rose-400">
                       {b.treatment?.name || 'General Treatment'}

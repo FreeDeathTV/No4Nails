@@ -77,95 +77,24 @@ ALTER TABLE appointments ADD COLUMN IF NOT EXISTS updated_at  TIMESTAMPTZ DEFAUL
 ALTER TABLE client_notes ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT now() NOT NULL;
 
 -- ============================================================================
--- 5. Ensure sync_state table exists (ADR-05)
--- ============================================================================
-CREATE TABLE IF NOT EXISTS sync_state (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    local_timestamp BIGINT,
-    cloud_timestamp BIGINT
-);
-
--- ============================================================================
--- 6. Add new sync tables (ADR-024: Change Log Based Sync)
--- ============================================================================
--- SYNC_LOG: Tracks all local mutations for transaction-safe sync
-CREATE TABLE IF NOT EXISTS sync_log (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    operation TEXT NOT NULL CHECK (operation IN ('insert', 'update', 'delete')),
-    table_name TEXT NOT NULL,
-    record_id UUID NOT NULL,
-    old_values JSONB,
-    new_values JSONB,
-    created_at TIMESTAMPTZ DEFAULT now() NOT NULL,
-    synced_at TIMESTAMPTZ,
-    sync_batch_id UUID,
-    checksum TEXT,
-    CONSTRAINT sync_log_at_least_one_values CHECK (
-      (operation = 'insert' AND old_values IS NULL) OR
-      (operation = 'update' AND old_values IS NOT NULL AND new_values IS NOT NULL) OR
-      (operation = 'delete' AND new_values IS NULL)
-    )
-);
-
--- SYNC_AUDIT: Tracks all sync operations for debugging and rollback
-CREATE TABLE IF NOT EXISTS sync_audit (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    operation TEXT NOT NULL CHECK (operation IN ('upload', 'download', 'conflict', 'validation_error')),
-    status TEXT NOT NULL CHECK (status IN ('success', 'failed', 'partial')),
-    records_affected INTEGER,
-    error_message TEXT,
-    started_at TIMESTAMPTZ DEFAULT now() NOT NULL,
-    completed_at TIMESTAMPTZ,
-    duration_ms INTEGER,
-    batch_id UUID
-);
-
--- SYNC_LOG_CLOUD: Mirror of sync_log in Supabase for replication tracking
-CREATE TABLE IF NOT EXISTS sync_log_cloud (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    operation TEXT NOT NULL CHECK (operation IN ('insert', 'update', 'delete')),
-    table_name TEXT NOT NULL,
-    record_id UUID NOT NULL,
-    old_values JSONB,
-    new_values JSONB,
-    created_at TIMESTAMPTZ DEFAULT now() NOT NULL,
-    checksum TEXT
-);
-
--- Indexes for performance (ADR-024)
-CREATE INDEX IF NOT EXISTS idx_sync_log_created_at ON sync_log (created_at);
-CREATE INDEX IF NOT EXISTS idx_sync_log_synced_at ON sync_log (synced_at);
-CREATE INDEX IF NOT EXISTS idx_sync_log_table_name ON sync_log (table_name);
-CREATE INDEX IF NOT EXISTS idx_sync_log_record_id ON sync_log (record_id);
-CREATE INDEX IF NOT EXISTS idx_sync_log_batch_id ON sync_log (sync_batch_id);
-
-CREATE INDEX IF NOT EXISTS idx_sync_audit_operation_status ON sync_audit (operation, status);
-CREATE INDEX IF NOT EXISTS idx_sync_audit_batch_id ON sync_audit (batch_id);
-CREATE INDEX IF NOT EXISTS idx_sync_audit_started_at ON sync_audit (started_at);
-
-CREATE INDEX IF NOT EXISTS idx_sync_log_cloud_created_at ON sync_log_cloud (created_at);
-CREATE INDEX IF NOT EXISTS idx_sync_log_cloud_table_name ON sync_log_cloud (table_name);
-CREATE INDEX IF NOT EXISTS idx_sync_log_cloud_record_id ON sync_log_cloud (record_id);
-
--- ============================================================================
--- 6. Add hex_value to colours if missing
+-- 5. Add hex_value to colours if missing
 -- ============================================================================
 ALTER TABLE colours ADD COLUMN IF NOT EXISTS hex_value TEXT;
 
 -- ============================================================================
--- 7. Add shorthand / category / colour_ids to treatments if missing
+-- 6. Add shorthand / category / colour_ids to treatments if missing
 -- ============================================================================
 ALTER TABLE treatments ADD COLUMN IF NOT EXISTS shorthand   TEXT;
 ALTER TABLE treatments ADD COLUMN IF NOT EXISTS category    TEXT;
 ALTER TABLE treatments ADD COLUMN IF NOT EXISTS colour_ids  TEXT[];
 
 -- ============================================================================
--- 8. Add appointment_id to client_notes if missing
+-- 7. Add appointment_id to client_notes if missing
 -- ============================================================================
-ALTER TABLE client_notes ADD COLUMN IF NOT EXISTS appointment_id UUID REFERENCES appointments(id);
+ALTER TABLE client_notes ADD COLUMN IF NOT EXISTS appointment_id UUID;
 
 -- ============================================================================
--- 9. Ensure treatments.code column, UNIQUE constraint, and index (ADR-07/08)
+-- 8. Ensure treatments.code column, UNIQUE constraint, and index (ADR-07/08)
 -- ============================================================================
 ALTER TABLE treatments ADD COLUMN IF NOT EXISTS code TEXT;
 
@@ -230,7 +159,7 @@ ALTER TABLE treatments ALTER COLUMN code SET NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS treatments_code_unique_idx ON treatments (code);
 
 -- ============================================================================
--- 10. Introduce appointment_treatment_status enum and migrate
+-- 9. Introduce appointment_treatment_status enum and migrate
 --     appointment_treatments.status (v2.3 → v2.4)
 -- ============================================================================
 

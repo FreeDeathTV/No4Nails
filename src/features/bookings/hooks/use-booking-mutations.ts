@@ -20,7 +20,7 @@ import type { BookingStatus, Appointment, AppointmentTreatment } from '@/lib/typ
 import type { AppointmentNote, ClientNote } from '@/lib/types/note-types';
 
 export interface CreateAppointmentInput {
-  client_id: string;
+  client_id: string | null;
   treatment_ids: string[];
   start_time: string | Date | null;
   custom_duration_minutes?: number; // For personal events

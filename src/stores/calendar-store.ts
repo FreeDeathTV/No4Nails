@@ -67,11 +67,23 @@ export const useCalendarStore = create<CalendarState>()(
             c.id as client_id,
             c.name as client_name,
             c.initials as client_initials,
+            c.phone as client_phone,
+            c.notes as client_notes,
+            c.visit_count as client_visit_count,
+            c.preferred_rebooking_interval_weeks as client_preferred_rebooking_interval_weeks,
+            c.portal_enabled as client_portal_enabled,
+            c.login_passcode_hash as client_login_passcode_hash,
+            c.login_token as client_login_token,
+            c.last_login_at as client_last_login_at,
             t.id as treatment_id,
             t.name as treatment_name,
             t.shorthand as treatment_shorthand,
             t.service_duration_minutes as treatment_service_duration_minutes,
-            t.price_default as treatment_price_default
+            t.price_default as treatment_price_default,
+            t.default_rebooking_interval_weeks as treatment_default_rebooking_interval_weeks,
+            t.colour_ids as treatment_colour_ids,
+            t.is_active as treatment_is_active,
+            t.code as treatment_code
           FROM appointments a
           LEFT JOIN clients c ON a.client_id = c.id
           LEFT JOIN treatments t ON a.treatment_id = t.id

@@ -20,10 +20,35 @@ export function AppointmentCard({ appointment }: { appointment: BookingWithDetai
   const { addTreatmentToAppointment, addColourToAppointment } = useBookingMutations();
 
   // 1. Logic: Display first name for quick scan
-  const getFirstName = (name?: string | null) => {
-    if (!name) return 'Guest';
-    const parts = name.trim().split(/\s+/);
-    return parts[0] || 'Guest';
+  const getFirstName = (appointment: BookingWithDetails) => {
+    // Check for client data from the enhanced query
+    if (appointment.client_name) {
+      const parts = appointment.client_name.trim().split(/\s+/);
+      return parts[0] || 'Guest';
+    }
+    
+    // Fallback to legacy client data
+    if (appointment.client?.name) {
+      const parts = appointment.client.name.trim().split(/\s+/);
+      return parts[0] || 'Guest';
+    }
+    
+    return 'Guest';
+  };
+
+  // 2. Logic: Display treatment shorthands for quick reference
+  const getTreatmentShorthands = () => {
+    if (!appointment.treatments || appointment.treatments.length === 0) {
+      return appointment.treatment?.shorthand || appointment.treatment?.name || 'Treatment';
+    }
+    
+    // Get treatment details from store to access shorthand
+    const treatmentShorthands = appointment.treatments.map(t => {
+      const treatmentDetails = treatments.find(tr => tr.id === t.treatment_id);
+      return treatmentDetails?.shorthand || t.name.substring(0, 3).toUpperCase();
+    });
+    
+    return treatmentShorthands.join(' • ');
   };
 
   // 2. Logic: Fixed Time Math (Total Block = Service + Buffer)
@@ -96,15 +121,15 @@ export function AppointmentCard({ appointment }: { appointment: BookingWithDetai
           {/* Middle Row: Client / Personal Label */}
           <div className="flex items-center gap-2">
             <span className="text-sm font-black text-white leading-none tracking-tight truncate">
-              {isPersonal ? 'PA' : getFirstName(appointment.client?.name)}
+              {isPersonal ? 'PA' : getFirstName(appointment)}
             </span>
           </div>
 
-          {/* Bottom Row: Treatment shorthand */}
+          {/* Bottom Row: Treatment shorthands */}
           <div className="flex items-center gap-1.5 mt-0.5">
             <div className="h-[2px] w-3 bg-white/40 rounded-full" />
             <p className="text-[11px] font-black italic uppercase tracking-widest text-white leading-none truncate">
-              {isPersonal ? 'Personal' : (appointment.treatment?.name || appointment.treatment?.shorthand || 'Treatment')}
+              {isPersonal ? 'Personal' : getTreatmentShorthands()}
             </p>
           </div>
         </div>

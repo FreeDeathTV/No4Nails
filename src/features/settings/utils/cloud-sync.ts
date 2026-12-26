@@ -10,6 +10,7 @@ import {
   getUnsyncedMutations,
   recordSyncAudit
 } from './sync-helpers';
+import { isElectronEnvironment } from '@/lib/environment';
 
 async function ensureSupabaseTreatmentsCodeColumn() {
   const { error } = await supabase.from('treatments').select('code').limit(1);
@@ -304,120 +305,140 @@ export async function downloadFromCloud(targetTimestamp?: string) {
 
     console.log(`[TNR-INFO] Downloaded ${recordCount} records from Supabase`);
 
-    // 3. Wipe and re-init local PGlite database atomically
-    const client = (window as any).__pglite_client;
-    if (!client) throw new Error('PGlite client not found');
+    // 3. Handle environment-specific data loading
+    if (isElectronEnvironment()) {
+      // Electron environment - use local PGLite
+      const client = (window as any).__pglite_client;
+      if (!client) throw new Error('PGlite client not found');
 
-    await client.exec('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
-    await client.exec(SCHEMA_SQL);
+      await client.exec('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+      await client.exec(SCHEMA_SQL);
 
-    const db = await getDb();
-    if (!db) throw new Error('Database not initialized');
+      const db = await getDb();
+      if (!db) throw new Error('Database not initialized');
 
-    // 4. Normalize and insert data in dependency order
-    const normalizeBookingStatus = (value: any): string => {
-      if (!value) return 'draft';
-      const v = String(value).trim().toLowerCase();
-      if (['draft', 'deposit_paid', 'confirmed', 'rejected', 'cancelled'].includes(v)) return v;
-      if (v === 'pending') return 'draft';
-      // Legacy appointment_treatment_status values that leaked into booking_status
-      if (v === 'scheduled' || v === 'in_progress') return 'confirmed';
-      if (v === 'completed') return 'confirmed';
-      return 'draft';
-    };
+      // 4. Normalize and insert data in dependency order
+      const normalizeBookingStatus = (value: any): string => {
+        if (!value) return 'draft';
+        const v = String(value).trim().toLowerCase();
+        if (['draft', 'deposit_paid', 'confirmed', 'rejected', 'cancelled'].includes(v)) return v;
+        if (v === 'pending') return 'draft';
+        // Legacy appointment_treatment_status values that leaked into booking_status
+        if (v === 'scheduled' || v === 'in_progress') return 'confirmed';
+        if (v === 'completed') return 'confirmed';
+        return 'draft';
+      };
 
-    const normalizeTreatmentStatus = (value: any): string => {
-      if (!value) return 'scheduled';
-      const v = String(value).trim().toLowerCase();
-      if (['scheduled', 'in_progress', 'completed', 'cancelled'].includes(v)) return v;
-      // Legacy booking_status values that were incorrectly stored here
-      if (v === 'confirmed' || v === 'draft' || v === 'deposit_paid') return 'scheduled';
-      if (v === 'rejected') return 'cancelled';
-      if (v === 'pending') return 'scheduled';
-      return 'scheduled';
-    };
+      const normalizeTreatmentStatus = (value: any): string => {
+        if (!value) return 'scheduled';
+        const v = String(value).trim().toLowerCase();
+        if (['scheduled', 'in_progress', 'completed', 'cancelled'].includes(v)) return v;
+        // Legacy booking_status values that were incorrectly stored here
+        if (v === 'confirmed' || v === 'draft' || v === 'deposit_paid') return 'scheduled';
+        if (v === 'rejected') return 'cancelled';
+        if (v === 'pending') return 'scheduled';
+        return 'scheduled';
+      };
 
-    const insertBatch = async (tableName: string, rows: any[]) => {
-      if (rows && rows.length > 0) {
-        // Enforce singleton for settings table
-        const effectiveRows = tableName === 'settings' && rows.length > 1 ? [rows[0]] : rows;
+      const insertBatch = async (tableName: string, rows: any[]) => {
+        if (rows && rows.length > 0) {
+          // Enforce singleton for settings table
+          const effectiveRows = tableName === 'settings' && rows.length > 1 ? [rows[0]] : rows;
 
-        // Use bridge for database operations
-        const bridge = (window as any).dbBridge;
-        if (!bridge) throw new Error('Database bridge not available');
+          // Use bridge for database operations
+          const bridge = (window as any).dbBridge;
+          if (!bridge) throw new Error('Database bridge not available');
 
-        for (const row of effectiveRows) {
-          // Normalize status fields
-          const normalized: any = { ...row };
+          for (const row of effectiveRows) {
+            // Normalize status fields
+            const normalized: any = { ...row };
 
-          if (tableName === 'appointments') {
-            const raw = (row as any).booking_status ?? (row as any).status;
-            normalized.booking_status = normalizeBookingStatus(raw);
+            if (tableName === 'appointments') {
+              const raw = (row as any).booking_status ?? (row as any).status;
+              normalized.booking_status = normalizeBookingStatus(raw);
+            }
+
+            if (tableName === 'appointment_treatments') {
+              const raw = (row as any).status;
+              normalized.status = normalizeTreatmentStatus(raw);
+            }
+
+            // Convert dates to ISO strings for SQL
+            const rowWithDates = {
+              ...normalized,
+              created_at: row.created_at ? new Date(row.created_at).toISOString() : undefined,
+              updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : undefined,
+              start_time: row.start_time ? new Date(row.start_time).toISOString() : undefined,
+              last_login_at: row.last_login_at ? new Date(row.last_login_at).toISOString() : undefined,
+              medical_notes_acknowledged_at: row.medical_notes_acknowledged_at
+                ? new Date(row.medical_notes_acknowledged_at).toISOString()
+                : undefined,
+              added_at: row.added_at ? new Date(row.added_at).toISOString() : undefined
+            };
+
+            // Build INSERT statement
+            const columns = Object.keys(rowWithDates).join(', ');
+            const values = Object.values(rowWithDates)
+              .map(value => {
+                if (value === null || value === undefined) return 'NULL';
+                if (typeof value === 'string') return `'${value.replace(/'/g, "''")}'`;
+                if (typeof value === 'number') return value;
+                if (typeof value === 'boolean') return value ? 'true' : 'false';
+                return `'${JSON.stringify(value)}'`;
+              })
+              .join(', ');
+
+            await bridge.exec(`INSERT INTO ${tableName} (${columns}) VALUES (${values})`);
           }
-
-          if (tableName === 'appointment_treatments') {
-            const raw = (row as any).status;
-            normalized.status = normalizeTreatmentStatus(raw);
-          }
-
-          // Convert dates to ISO strings for SQL
-          const rowWithDates = {
-            ...normalized,
-            created_at: row.created_at ? new Date(row.created_at).toISOString() : undefined,
-            updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : undefined,
-            start_time: row.start_time ? new Date(row.start_time).toISOString() : undefined,
-            last_login_at: row.last_login_at ? new Date(row.last_login_at).toISOString() : undefined,
-            medical_notes_acknowledged_at: row.medical_notes_acknowledged_at
-              ? new Date(row.medical_notes_acknowledged_at).toISOString()
-              : undefined,
-            added_at: row.added_at ? new Date(row.added_at).toISOString() : undefined
-          };
-
-          // Build INSERT statement
-          const columns = Object.keys(rowWithDates).join(', ');
-          const values = Object.values(rowWithDates)
-            .map(value => {
-              if (value === null || value === undefined) return 'NULL';
-              if (typeof value === 'string') return `'${value.replace(/'/g, "''")}'`;
-              if (typeof value === 'number') return value;
-              if (typeof value === 'boolean') return value ? 'true' : 'false';
-              return `'${JSON.stringify(value)}'`;
-            })
-            .join(', ');
-
-          await bridge.exec(`INSERT INTO ${tableName} (${columns}) VALUES (${values})`);
         }
-      }
-    };
+      };
 
-    // Insert in dependency order
-    await insertBatch('clients', clientsData);
-    await insertBatch('treatments', treatmentsData);
-    await insertBatch('colours', coloursData);
-    await insertBatch('settings', settingsData);
-    await insertBatch('db_version', dbVersionData);
-    await insertBatch('appointments', appointmentsData);
-    await insertBatch('appointment_treatments', appointmentTreatmentsData);
-    await insertBatch('appointment_notes', appointmentNotesData);
-    await insertBatch('client_notes', clientNotesData);
-    await insertBatch('appointment_colours', appointmentColoursData);
+      // Insert in dependency order
+      await insertBatch('clients', clientsData);
+      await insertBatch('treatments', treatmentsData);
+      await insertBatch('colours', coloursData);
+      await insertBatch('settings', settingsData);
+      await insertBatch('db_version', dbVersionData);
+      await insertBatch('appointments', appointmentsData);
+      await insertBatch('appointment_treatments', appointmentTreatmentsData);
+      await insertBatch('appointment_notes', appointmentNotesData);
+      await insertBatch('client_notes', clientNotesData);
+      await insertBatch('appointment_colours', appointmentColoursData);
 
-    // 5. Update sync timestamps
-    await updateSyncTimestamps(cloudTimestamp);
+      // 5. Update sync timestamps
+      await updateSyncTimestamps(cloudTimestamp);
 
-    // 6. Record audit trail
-    const durationMs = Date.now() - downloadStartTime.getTime();
-    await recordSyncAudit({
-      operation: 'download',
-      status: 'success',
-      recordsAffected: recordCount,
-      batchId: crypto.randomUUID()
-    });
+      // 6. Record audit trail
+      const durationMs = Date.now() - downloadStartTime.getTime();
+      await recordSyncAudit({
+        operation: 'download',
+        status: 'success',
+        recordsAffected: recordCount,
+        batchId: crypto.randomUUID()
+      });
 
-    console.log(`[TNR-INFO] Download completed successfully. ${recordCount} records processed in ${durationMs}ms`);
+      console.log(`[TNR-INFO] Download completed successfully. ${recordCount} records processed in ${durationMs}ms`);
 
-    // 7. Reload the application
-    window.location.reload();
+      // 7. Reload the application
+      window.location.reload();
+    } else {
+      // Localhost development - data is already in Supabase, just update sync timestamps
+      console.log('[TNR-INFO] Localhost environment: Data already in Supabase, updating timestamps only');
+      
+      // Update sync timestamps
+      await updateSyncTimestamps(cloudTimestamp);
+
+      // Record audit trail
+      const durationMs = Date.now() - downloadStartTime.getTime();
+      await recordSyncAudit({
+        operation: 'download',
+        status: 'success',
+        recordsAffected: recordCount,
+        batchId: crypto.randomUUID()
+      });
+
+      console.log(`[TNR-INFO] Download completed successfully. ${recordCount} records already in Supabase, processed in ${durationMs}ms`);
+    }
 
     return true;
   } catch (error) {

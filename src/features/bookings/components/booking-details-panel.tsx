@@ -36,11 +36,11 @@ export function BookingDetailsPanel({ appointment, onClose }: BookingDetailsPane
   const fetchAppointmentDetails = async () => {
     // Use bridge for database operations
     const bridge = (window as any).dbBridge;
-    if (!bridge) {
-      console.error('Database bridge not available');
-      setIsLoading(false);
-      return;
-    }
+      if (!bridge) {
+        console.error('Database bridge not available');
+        setIsLoading(false);
+        return;
+      }
 
     try {
       // Fetch treatments using raw SQL

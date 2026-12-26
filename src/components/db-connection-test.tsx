@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { sql } from 'drizzle-orm';
+import { isElectronEnvironment } from '@/lib/environment';
 
 /**
  * Database connection test component
@@ -20,6 +21,11 @@ export function DbConnectionTest() {
     try {
       console.log('[TNR-DEBUG] Starting database connection test...');
       
+      // Only test database connection in Electron environment
+      if (!isElectronEnvironment()) {
+        throw new Error('Database connection test only available in Electron environment');
+      }
+
       // Check if dbBridge is available
       const bridge = (window as any).dbBridge;
       if (!bridge) {
@@ -50,6 +56,11 @@ export function DbConnectionTest() {
     try {
       console.log('[TNR-DEBUG] Starting schema tables test...');
       
+      // Only test schema tables in Electron environment
+      if (!isElectronEnvironment()) {
+        throw new Error('Schema tables test only available in Electron environment');
+      }
+
       // Use bridge for schema test
       const bridge = (window as any).dbBridge;
       if (!bridge) {

@@ -78,7 +78,7 @@ export function useClientHistory(clientId?: string | null): ClientHistoryState {
           SELECT 
             a.id as appointment_id,
             a.start_time,
-            a.status,
+            a.booking_status,
             a.buffer_duration_minutes,
             t.id as treatment_id,
             t.name as treatment_name,

@@ -111,7 +111,7 @@ Consistent UX
 Risk of bypassing formatting
 
 Mitigation
-CONTRIBUTING.md  enforces mandatory use of date-format-utils.ts.
+CONTRIBUTING.md enforces mandatory use of date-format-utils.ts.
 
 ADR 014 — PGlite Persistence via OPFS (Conceptual)
 Status: Accepted
@@ -134,7 +134,7 @@ Status: Accepted
 Date: 2026‑02
 
 Context
-OPFS requires COOP/COEP → incompatible with Next.js  dev mode.
+OPFS requires COOP/COEP → incompatible with Next.js dev mode.
 
 Decision
 Use IndexedDB (idb://) as actual persistence backend.
@@ -309,7 +309,6 @@ appointments.service_duration_minutes
 
 appointments.total_duration_minutes
 
-
 ADR 07 — Introduce Stable Treatment Code Identifier
 Status: Accepted
 Date: 2026‑02
@@ -352,7 +351,6 @@ Migrations become deterministic and fail fast on invalid data instead of silentl
 
 appointments.total_price
 
-
 ADR 017 — Introduce Stable Treatment Code Identifier
 Status: Accepted
 Date: 2026‑02
@@ -380,7 +378,7 @@ Supabase must mirror canonical schema
 No Supabase‑only fields allowed.
 
 Schema Realignment Protocol is mandatory  
-If schema.ts  ≠ schema-sql.ts  ≠ Data‑Model.md → STOP.
+If schema.ts ≠ schema-sql.ts ≠ Data‑Model.md → STOP.
 
 Consequences
 Schema, docs, and runtime aligned
@@ -396,7 +394,7 @@ Legacy drift removed
 Migration Strategy
 Backup local + cloud
 
-Update schema.ts  + schema-sql.ts
+Update schema.ts + schema-sql.ts
 
 Apply Supabase migrations
 
@@ -407,7 +405,7 @@ Verify alignment
 Governance Rules
 No schema changes without ADR
 
-No direct edits to schema.ts  without updating Data‑Model.md
+No direct edits to schema.ts without updating Data‑Model.md
 
 No Supabase console edits
 
@@ -424,3 +422,98 @@ Supabase
 ADRs
 
 Unapproved schema changes = reject.
+
+ADR 025 — Project Salvage Architecture - Database & Performance Overhaul
+Status: Proposed
+Date: 2026-03-16
+
+Context
+The booking system architecture has critical issues that threaten its viability:
+
+1. **Missing Sync Implementation**
+   - Sync system references `src/lib/supabase/sync.ts` but file doesn't exist
+   - Sync functionality completely broken
+   - Cloud synchronization impossible
+
+2. **Database Architecture Issues**
+   - Dual database system (PGlite + Supabase) with complex, unimplemented sync
+   - No proper indexes on frequently queried columns
+   - Performance will degrade severely with moderate data volumes
+   - Missing foreign key constraints causing data integrity issues
+
+3. **Performance Bottlenecks**
+   - No indexes on critical columns (client_id, appointment start_time)
+   - Complex sync overhead without proper implementation
+   - Application will become unusable with 1000+ records
+
+4. **Schema Drift**
+   - Sync tables exist in schema but aren't implemented
+   - Missing foreign key constraints
+   - Data integrity issues and potential for orphaned records
+
+Decision
+Implement comprehensive architectural overhaul:
+
+1. **Simplify Database Strategy**
+   - Use Supabase as primary database with local caching
+   - Implement proper offline-first patterns with service workers
+   - Remove complex dual-database sync logic
+   - Use established sync patterns (CRDTs or operational transforms)
+
+2. **Fix Performance Issues**
+   - Add comprehensive database indexes on critical columns
+   - Implement query optimization and pagination
+   - Optimize calendar view queries
+   - Add lazy loading for client history
+
+3. **Implement Proper Sync**
+   - Create missing sync implementation in `src/lib/supabase/sync.ts`
+   - Use established sync patterns with conflict resolution
+   - Add proper error handling and retry logic
+   - Implement data validation with checksums
+
+4. **Data Model Improvements**
+   - Add missing foreign key constraints
+   - Implement proper data validation
+   - Add audit trails for critical operations
+   - Fix schema drift issues
+
+5. **Performance Monitoring**
+   - Add query performance tracking
+   - Implement sync operation timing
+   - Add memory usage monitoring
+   - Create error tracking and reporting
+
+Consequences
+
+- ✅ 10-100x performance improvement for common operations
+- ✅ Scalability to 100,000+ records
+- ✅ Reliable sync functionality
+- ✅ Data integrity protection
+- ✅ Easier maintenance and debugging
+- ⚠️ Requires significant refactoring
+- ⚠️ Potential downtime during migration
+- ⚠️ Need to backup and migrate existing data
+- ⚠️ Learning curve for new sync patterns
+
+Risks
+
+1. **Data Loss During Migration** - Mitigation: Full backup before any changes
+2. **Performance Regression** - Mitigation: Comprehensive testing before deployment
+3. **Sync Conflicts** - Mitigation: Proper conflict resolution implementation
+4. **Breaking Changes** - Mitigation: Maintain API compatibility
+
+Implementation Plan
+
+- **Week 1**: Database optimization and indexing
+- **Week 2**: Sync implementation and testing
+- **Week 3**: Data model fixes and validation
+- **Week 4**: Performance monitoring and optimization
+- **Week 5**: Testing, documentation, and deployment
+
+Success Criteria
+
+1. **Performance**: Calendar view loads in <1 second with 10,000 records
+2. **Reliability**: 99.9% sync success rate
+3. **Scalability**: Support 100,000+ records without performance degradation
+4. **Maintainability**: Clear separation of concerns and comprehensive error handling

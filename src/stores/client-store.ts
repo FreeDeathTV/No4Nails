@@ -8,6 +8,7 @@ import { clients, clientNotes } from '@/db/schema';
 import { logger } from '@/lib/logger';
 import { triggerPostWriteSync } from '@/features/settings/utils/auto-sync';
 import { recordMutation, generateChecksum } from '@/features/settings/utils/sync-helpers';
+import { supabase } from '@/lib/supabase/client';
 import type { Client, NewClient } from '@/lib/types/client-types';
 
 /**
@@ -42,16 +43,27 @@ export const useClientStore = create<ClientState>()(
     },
 
     fetchClients: async () => {
-      // Use bridge for database operations
+      // Use bridge for database operations in Electron, Supabase for localhost
       const bridge = (window as any).dbBridge;
-      if (!bridge) return;
-
+      
       set((state) => { state.isLoading = true; });
       try {
-        const result = await bridge.query('SELECT * FROM clients ORDER BY name');
-        set((state) => {
-          state.clients = result.rows as Client[];
-        });
+        if (bridge) {
+          // Electron environment - use local PGLite
+          const result = await bridge.query('SELECT * FROM clients ORDER BY name');
+          set((state) => {
+            state.clients = result.rows as Client[];
+          });
+        } else {
+          // Localhost development - use Supabase
+          const { data, error } = await supabase.from('clients').select('*').order('name');
+          if (error) {
+            throw error;
+          }
+          set((state) => {
+            state.clients = data as Client[];
+          });
+        }
       } catch (error) {
         logger.error('Client Store Fetch Error:', { error });
       } finally {
@@ -60,51 +72,67 @@ export const useClientStore = create<ClientState>()(
     },
 
     addClient: async (data: NewClient) => {
-      // Use bridge for database operations
+      // Use bridge for database operations in Electron, Supabase for localhost
       const bridge = (window as any).dbBridge;
-      if (!bridge) throw new Error('Database bridge not available');
       
       try {
         console.log('[TNR-DEBUG] Starting addClient with data:', data);
         
-        // Record insert mutation
-        console.log('[TNR-DEBUG] Recording mutation...');
-        await recordMutation({
-          operation: 'insert',
-          table: 'clients',
-          recordId: crypto.randomUUID(),
-          oldValues: null,
-          newValues: { ...data, created_at: new Date(), updated_at: new Date() },
-          checksum: await generateChecksum({ ...data, created_at: new Date(), updated_at: new Date() }),
-        });
-        console.log('[TNR-DEBUG] Mutation recorded successfully');
+        if (bridge) {
+          // Electron environment - use local PGLite
+          console.log('[TNR-DEBUG] Recording mutation...');
+          await recordMutation({
+            operation: 'insert',
+            table: 'clients',
+            recordId: crypto.randomUUID(),
+            oldValues: null,
+            newValues: { ...data, created_at: new Date(), updated_at: new Date() },
+            checksum: await generateChecksum({ ...data, created_at: new Date(), updated_at: new Date() }),
+          });
+          console.log('[TNR-DEBUG] Mutation recorded successfully');
 
-        // Insert into clients table
-        console.log('[TNR-DEBUG] Inserting into clients table...');
-        
-        // Convert dates to ISO strings for SQL
-        const dataWithDates = {
-          ...data,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString()
-        };
+          // Insert into clients table
+          console.log('[TNR-DEBUG] Inserting into clients table...');
+          
+          // Convert dates to ISO strings for SQL
+          const dataWithDates = {
+            ...data,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString()
+          };
 
-        // Build INSERT statement
-        const columns = Object.keys(dataWithDates).join(', ');
-        const values = Object.values(dataWithDates)
-          .map(value => {
-            if (value === null || value === undefined) return 'NULL';
-            if (typeof value === 'string') return `'${value.replace(/'/g, "''")}'`;
-            if (typeof value === 'number') return value;
-            if (typeof value === 'boolean') return value ? 'true' : 'false';
-            return `'${JSON.stringify(value)}'`;
-          })
-          .join(', ');
+          // Build INSERT statement
+          const columns = Object.keys(dataWithDates).join(', ');
+          const values = Object.values(dataWithDates)
+            .map(value => {
+              if (value === null || value === undefined) return 'NULL';
+              if (typeof value === 'string') return `'${value.replace(/'/g, "''")}'`;
+              if (typeof value === 'number') return value;
+              if (typeof value === 'boolean') return value ? 'true' : 'false';
+              return `'${JSON.stringify(value)}'`;
+            })
+            .join(', ');
 
-        await bridge.exec(`INSERT INTO clients (${columns}) VALUES (${values})`);
-        console.log('[TNR-DEBUG] Client inserted successfully');
+          await bridge.exec(`INSERT INTO clients (${columns}) VALUES (${values})`);
+          console.log('[TNR-DEBUG] Client inserted successfully');
 
-        triggerPostWriteSync();
+          triggerPostWriteSync();
+        } else {
+          // Localhost development - use Supabase
+          console.log('[TNR-DEBUG] Using Supabase to add client...');
+          
+          const { error } = await supabase.from('clients').insert([{
+            ...data,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString()
+          }]);
+          
+          if (error) {
+            throw error;
+          }
+          console.log('[TNR-DEBUG] Client added to Supabase successfully');
+        }
+
         await get().fetchClients();
         console.log('[TNR-DEBUG] addClient completed successfully');
       } catch (error) {
@@ -153,15 +181,24 @@ export const useClientStore = create<ClientState>()(
     },
 
     deleteClient: async (id: string) => {
-      // Use bridge for database operations
+      // Use bridge for database operations in Electron, Supabase for localhost
       const bridge = (window as any).dbBridge;
-      if (!bridge) throw new Error('Database bridge not available');
-
+      
       try {
-        await bridge.exec(`DELETE FROM clients WHERE id = '${id}'`);
-        triggerPostWriteSync();
+        if (bridge) {
+          // Electron environment - use local PGLite
+          await bridge.exec(`DELETE FROM clients WHERE id = '${id}'`);
+          triggerPostWriteSync();
+        } else {
+          // Localhost development - use Supabase
+          const { error } = await supabase.from('clients').delete().eq('id', id);
+          if (error) {
+            throw error;
+          }
+        }
+        
         await get().fetchClients();
-        logger.info(`PGlite: Client ${id} deleted.`);
+        logger.info(`Client ${id} deleted.`);
       } catch (error) {
         logger.error('Client Store Delete Error:', { error });
         throw error;

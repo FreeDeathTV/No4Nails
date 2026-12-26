@@ -90,6 +90,7 @@ export const SCHEMA_SQL = `
     colour_ids TEXT[],
     is_active BOOLEAN DEFAULT true NOT NULL,
     created_at TIMESTAMPTZ DEFAULT now() NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT now() NOT NULL,
     code TEXT NOT NULL,
     CONSTRAINT treatments_code_unique UNIQUE (code)
   );
