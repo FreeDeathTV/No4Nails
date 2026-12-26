@@ -68,6 +68,7 @@ export const useCalendarStore = create<CalendarState>()(
           FROM appointments a
           LEFT JOIN clients c ON a.client_id = c.id
           LEFT JOIN treatments t ON a.treatment_id = t.id
+          WHERE a.booking_status NOT IN ('cancelled', 'rejected')
           ORDER BY a.start_time
         `);
 

@@ -49,6 +49,7 @@ export const useBookingStore = create<BookingStore>((set) => ({
           c.initials as client_initials
         FROM appointments a
         LEFT JOIN clients c ON a.client_id = c.id
+        WHERE a.booking_status NOT IN ('cancelled', 'rejected')
         ORDER BY a.start_time
       `);
 

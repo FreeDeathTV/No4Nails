@@ -12,6 +12,9 @@ import { useCalendarStore } from '@/stores/calendar-store';
 import { ClientCard } from '@/features/clients/components/client-card';
 import { Portal } from '@/components/ui/portal';
 import { X, Clock, Calendar, CheckCircle, Trash2, Plus } from 'lucide-react';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { format } from 'date-fns';
+import type { AppointmentTreatment } from '@/lib/types/appointment-types';
 import type { BookingWithDetails } from '@/features/bookings/types/booking-types';
 
 interface BookingCardProps {
@@ -35,14 +38,14 @@ export function BookingCard({ appointment, onClose }: BookingCardProps) {
   const [error, setError] = useState<string | null>(null);
   const [viewStep, setViewStep] = useState<'workspace' | 'checkout' | 'receipt'>('workspace');
   const [discountAmount, setDiscountAmount] = useState(0);
+  const [confirming, setConfirming] = useState<'cancel' | 'complete' | { treatment: AppointmentTreatment } | null>(null);
   
   const { 
     updateAppointment, 
-    deleteAppointment,
     addTreatmentToAppointment,
     removeTreatmentFromAppointment
   } = useBookingMutations();
-  const { updateClient, clients } = useClientStore();
+  const { clients } = useClientStore();
   const { treatments: allTreatments } = useTreatmentStore();
   const addReminder = useAppStore((state) => state.addReminder);
   const setSelectedDate = useCalendarStore((state) => state.setSelectedDate);
@@ -73,22 +76,10 @@ export function BookingCard({ appointment, onClose }: BookingCardProps) {
     };
   }, [onClose, showClientProfile]);
 
+  // Marks the booking as cancelled rather than deleting it: it leaves the diary but stays in the client's history.
   const handleCancel = async () => {
-    try {
-      if (appointment.client_id) {
-        const timestamp = new Date().toLocaleString('en-GB', { hour12: true });
-        const client = clients.find(c => c.id === appointment.client_id);
-        const existingNotes = client?.notes || '';
-        
-        await updateClient(appointment.client_id, {
-          notes: `${existingNotes}\n[CANCELLED BOOKING - ${timestamp}]`.trim(),
-        });
-      }
-      await deleteAppointment(appointment.id);
-      onClose();
-    } catch (err) {
-      logger.error('Cancellation failed', { err });
-    }
+    await updateAppointment(appointment.id, { status: 'cancelled' });
+    onClose();
   };
 
   const handleStatusChange = async (newStatus: 'confirmed', options?: { closeAfter?: boolean }) => {
@@ -103,8 +94,14 @@ export function BookingCard({ appointment, onClose }: BookingCardProps) {
   };
 
   const handleComplete = () => {
+    setConfirming(null);
     setViewStep('checkout');
   };
+
+  const bookingName = appointment.is_personal ? 'this personal event' : `${fullClient?.name ?? 'this client'}’s booking`;
+  const bookingWhen = appointment.start_time
+    ? `${format(new Date(appointment.start_time as Date), 'EEEE d MMMM')} at ${formatTime(appointment.start_time as Date)}`
+    : null;
 
   const handleSaveNotes = async () => {
     if (isSavingNotes) return;
@@ -128,7 +125,7 @@ export function BookingCard({ appointment, onClose }: BookingCardProps) {
       ? appointment.total_price
       : Number(appointment.total_price || 0);
 
-  const finalTotal = Math.max(subtotal - discountAmount, 0);
+  const finalTotal = Math.max(subtotal - Math.round(discountAmount * 100), 0);
 
   const preferredIntervalWeeks =
     typeof (fullClient as any)?.preferred_rebooking_interval_weeks === 'number'
@@ -326,8 +323,9 @@ export function BookingCard({ appointment, onClose }: BookingCardProps) {
                      <p className="text-xs text-neutral-500 font-medium">{t.duration_minutes}m • £{(Number(t.price) / 100).toFixed(2)}</p>
                    </div>
                    <button
-                     onClick={() => removeTreatmentFromAppointment(t.id, appointment.id)}
-                     className="p-2 text-neutral-400 hover:text-red-500 transition-colors"
+                     onClick={() => setConfirming({ treatment: t })}
+                     aria-label={`Remove ${t.name}`}
+                     className="p-3 text-neutral-400 hover:text-red-500 transition-colors"
                    >
                      <Trash2 size={14} />
                    </button>
@@ -376,16 +374,15 @@ export function BookingCard({ appointment, onClose }: BookingCardProps) {
 
               <div className="flex gap-3">
                 <button
-                  onClick={handleCancel}
-                  className="flex-1 py-5 border-2 border-neutral-200 text-neutral-400 rounded-3xl font-black uppercase tracking-tighter hover:border-red-200 hover:text-red-500 hover:bg-red-50 transition-all flex items-center justify-center gap-2"
+                  onClick={() => setConfirming('cancel')}
+                  className="flex-1 py-5 border-2 border-neutral-200 text-red-700 rounded-3xl px-2 font-black uppercase leading-tight tracking-tighter hover:border-red-200 hover:text-red-500 hover:bg-red-50 transition-all flex items-center justify-center gap-2"
                 >
-                  <Trash2 size={18} />
-                  Cancel
+                  {appointment.is_personal ? 'Remove event' : 'Cancel booking'}
                 </button>
 
                 {!appointment.is_personal && (
                   <button
-                    onClick={handleComplete}
+                    onClick={() => setConfirming('complete')}
                     className="flex-1 py-5 bg-neutral-900 text-white rounded-3xl font-black uppercase tracking-tighter shadow-2xl hover:bg-black transition-all active:scale-95 flex items-center justify-center gap-2"
                   >
                     <CheckCircle size={18} />
@@ -415,14 +412,14 @@ export function BookingCard({ appointment, onClose }: BookingCardProps) {
                   >
                     <span className="font-semibold">{t.name}</span>
                     <span className="text-neutral-600">
-                      {t.duration_minutes}m • £{Number(t.price) / 100}
+                      {t.duration_minutes}m • £{(Number(t.price) / 100).toFixed(2)}
                     </span>
                   </div>
                 ))}
               </div>
 
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-neutral-600">Discount</span>
+                <span className="text-xs font-semibold text-neutral-600">Discount (£)</span>
                 <input
                   type="number"
                   value={discountAmount || ''}
@@ -508,6 +505,53 @@ export function BookingCard({ appointment, onClose }: BookingCardProps) {
           )}
         </div>
       </div>
+        {confirming === 'cancel' && (
+          <ConfirmDialog
+            title={appointment.is_personal ? 'Remove this event?' : 'Cancel this booking?'}
+            confirmLabel={appointment.is_personal ? 'Yes, remove event' : 'Yes, cancel booking'}
+            keepLabel={appointment.is_personal ? 'Keep event' : 'Keep booking'}
+            isDestructive
+            onConfirm={handleCancel}
+            onKeep={() => setConfirming(null)}
+          >
+            <p>
+              This takes <strong>{bookingName}</strong>
+              {bookingWhen && ` on ${bookingWhen}`} off the calendar and frees the time.
+            </p>
+          </ConfirmDialog>
+        )}
+        {confirming === 'complete' && (
+          <ConfirmDialog
+            title="Is this appointment finished?"
+            confirmLabel="Yes, go to checkout"
+            keepLabel="Not finished yet"
+            onConfirm={handleComplete}
+            onKeep={() => setConfirming(null)}
+          >
+            <p>Check that every treatment is listed for {fullClient?.name ?? 'this client'}:</p>
+            <ul className="list-disc pl-5 font-bold">
+              {appointment.treatments?.map((t) => <li key={t.id}>{t.name}</li>)}
+            </ul>
+            <p>Total £{(subtotal / 100).toFixed(2)}</p>
+          </ConfirmDialog>
+        )}
+        {confirming !== null && typeof confirming === 'object' && (
+          <ConfirmDialog
+            title="Remove this treatment?"
+            confirmLabel="Yes, remove it"
+            keepLabel="Keep it"
+            isDestructive
+            onConfirm={async () => {
+              await removeTreatmentFromAppointment(confirming.treatment.id, appointment.id);
+              setConfirming(null);
+            }}
+            onKeep={() => setConfirming(null)}
+          >
+            <p>
+              <strong>{confirming.treatment.name}</strong> will come off this booking. The booking itself stays.
+            </p>
+          </ConfirmDialog>
+        )}
         {showClientProfile && fullClient ? (
           <div
             className="sheet-backdrop fixed inset-0 bg-neutral-900/40 backdrop-blur-sm flex items-center justify-center z-[120] p-4"

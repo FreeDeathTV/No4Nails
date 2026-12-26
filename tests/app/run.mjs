@@ -228,6 +228,90 @@ await step('iPhone: book from the day view, see it at its real length, and reach
   }
   await fresh.close();
 });
+await step('iPhone: cancelling, completing, removing and deleting all ask first', async () => {
+  const fresh = await playwright[engine].launch(engine === 'chromium' ? { channel: 'chrome', args: ['--no-sandbox'] } : {});
+  const { defaultBrowserType, ...iphone } = playwright.devices['iPhone SE'];
+  const device = await fresh.newContext({ ...iphone, timezoneId: 'Europe/London', locale: 'en-GB' });
+  const phone = await device.newPage();
+  phone.setDefaultTimeout(8000);
+  phone.on('pageerror', (e) => problems.push(e.message));
+  const tabs = phone.getByRole('navigation', { name: 'Main' });
+  const dialog = phone.getByRole('alertdialog');
+  const tap = (name) => phone.getByRole('button', { name, exact: true }).click();
+
+  await phone.goto(`${BASE}/clients/`);
+  await tap('New Client');
+  await phone.getByPlaceholder('Jane Smith').fill("Sue O'Brien");
+  await phone.getByPlaceholder('JS').fill('SO');
+  await phone.locator('form textarea').first().fill("Doesn't like acetone");
+  await tap('Register Client');
+  await phone.getByText("Sue O'Brien").first().waitFor();
+
+  await tabs.getByRole('link', { name: 'Calendar' }).click();
+  await tap('Next week');
+  await tap('Book 11:30 AM');
+  await phone.locator('form select').first().selectOption({ label: "Sue O'Brien" });
+  await phone.locator('form input[type=checkbox]').nth(1).check();
+  await tap('Confirm Booking');
+  const block = phone.getByRole('button', { name: /O'Brien.*11:30/ });
+  await block.click();
+
+  // Complete: "not yet" changes nothing, "yes" goes to checkout.
+  await tap('Complete');
+  await shot(phone, 'confirm-complete');
+  await tap('Not finished yet');
+  await dialog.waitFor({ state: 'detached' });
+  assert.equal(await phone.getByText('Checkout').count(), 0);
+  await tap('Complete');
+  await tap('Yes, go to checkout');
+  await phone.getByRole('button', { name: 'Payment Received' }).waitFor();
+  await phone.locator('.sheet button').first().click();
+
+  // Removing a treatment.
+  await block.click();
+  await phone.getByRole('button', { name: /^Remove / }).click();
+  await tap('Keep it');
+  await phone.getByText('£35.00').waitFor();
+
+  // Cancel: keeping, tapping outside and Escape all leave the booking open and untouched.
+  await tap('Cancel booking');
+  await dialog.getByText("Sue O'Brien").waitFor();
+  await shot(phone, 'confirm-cancel');
+  await tap('Keep booking');
+  await tap('Cancel booking');
+  await dialog.waitFor();
+  await phone.mouse.click(5, 5);
+  await dialog.waitFor({ state: 'detached' });
+  await tap('Cancel booking');
+  await dialog.waitFor();
+  await phone.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  assert.ok(await phone.getByRole('button', { name: 'Cancel booking', exact: true }).isVisible(), 'the booking should still be open');
+  assert.equal(await block.count(), 1);
+  await tap('Cancel booking');
+  await tap('Yes, cancel booking');
+  await block.waitFor({ state: 'detached' });
+
+  // Gone from the diary after a reload, the time is free, and the client record remembers it.
+  await phone.reload();
+  await tap('Next week');
+  await phone.getByRole('button', { name: 'Book 11:30 AM' }).waitFor();
+  assert.equal(await block.count(), 0);
+  await tabs.getByRole('link', { name: 'Clients' }).click();
+  await phone.getByText("Sue O'Brien").first().click();
+  await phone.getByRole('button', { name: 'history' }).click();
+  await phone.getByText('cancelled', { exact: true }).waitFor();
+  await phone.getByText('Builder with gel polish').waitFor();
+  await shot(phone, 'history');
+  await tap('details');
+
+  await tap('Delete client');
+  await shot(phone, 'confirm-delete');
+  await tap('Yes, delete client');
+  await dialog.getByRole('alert').waitFor(); // has a booking on record, so it is refused out loud
+  await tap('Keep client');
+  await fresh.close();
+});
 await step('Nothing was sent to any other website', () => assert.deepEqual([...strangers], []));
 await step('No errors in the browser', () => assert.deepEqual([...new Set(problems)], []));
 

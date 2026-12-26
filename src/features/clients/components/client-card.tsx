@@ -41,7 +41,7 @@ export function ClientCard({
 }: ClientCardProps) {
   const [activeTab, setActiveTab] = useState<'details' | 'history'>(initialTab);
   const [copied, setCopied] = useState(false);
-  const [selectedVisit, setSelectedVisit] = useState<ClientVisit | null>(null);
+  const [selectedVisitId, setSelectedVisitId] = useState<string | null>(null);
   const [showMedicalNotes, setShowMedicalNotes] = useState(false);
   const [showColourHistory, setShowColourHistory] = useState(false);
   const [noteText, setNoteText] = useState('');
@@ -61,14 +61,19 @@ export function ClientCard({
     ? formatTime(new Date(client.last_login_at).toISOString())
     : 'Never';
 
-  const latestVisit = history[0] ?? null;
+  const selectedVisit = history.find((visit) => visit.id === selectedVisitId) ?? null;
+  const pastVisits = useMemo(
+    () => history.filter((visit) => visit.status !== 'cancelled' && new Date(visit.start_time) <= new Date()),
+    [history]
+  );
+  const latestVisit = pastVisits[0] ?? null;
   const latestNote = useMemo(
     () => history.find((visit) => visit.notes && visit.notes.trim()),
     [history]
   );
   const latestColourVisit = useMemo(
-    () => history.find((visit) => visit.colours.length > 0) ?? null,
-    [history]
+    () => pastVisits.find((visit) => visit.colours.length > 0) ?? null,
+    [pastVisits]
   );
   const medicalNotes = useMemo(
     () => clientNotes.filter((note) => note.tag === 'medical'),
@@ -275,7 +280,7 @@ export function ClientCard({
                     Last Treatment
                   </p>
                   <p className="text-sm font-black text-neutral-800 mt-1">
-                    {latestVisit.treatment?.name || 'Not recorded'}
+                    {visitName(latestVisit)}
                   </p>
                   <p className="text-[10px] font-bold text-neutral-400 mt-1">
                     {formatLongDate(latestVisit.start_time)} · {formatTime(latestVisit.start_time)}
@@ -655,7 +660,7 @@ export function ClientCard({
               />
               <DataBlock
                 label="Last Treatment"
-                value={latestVisit?.treatment?.name || 'Not recorded'}
+                value={latestVisit ? visitName(latestVisit) : 'Not recorded'}
               />
             </div>
 
@@ -720,9 +725,9 @@ export function ClientCard({
                 </button>
                 <button
                   onClick={onDelete}
-                  className="px-8 py-5 border border-neutral-200 text-neutral-300 rounded-[2rem] font-black uppercase tracking-widest text-[10px] hover:bg-rose-50 hover:text-rose-500 hover:border-rose-100 active:scale-95 transition-all"
+                  className="px-8 py-5 border border-neutral-200 text-red-700 rounded-[2rem] font-black uppercase tracking-widest text-[10px] hover:bg-rose-50 hover:text-rose-500 hover:border-rose-100 active:scale-95 transition-all"
                 >
-                  Archive
+                  Delete client
                 </button>
               </div>
             ) : null}
@@ -746,9 +751,9 @@ export function ClientCard({
                   <button
                     key={visit.id}
                     type="button"
-                    onClick={() => setSelectedVisit(visit)}
+                    onClick={() => setSelectedVisitId(visit.id)}
                     className="w-full text-left p-6 bg-neutral-50 border border-neutral-100 rounded-[2.5rem] space-y-3 hover:border-rose-200 hover:bg-rose-50/30 transition-colors"
-                    aria-label={`Open treatment details for ${visit.treatment?.name || 'Custom Session'}`}
+                    aria-label={`Open treatment details for ${visitName(visit)}`}
                   >
                     <div className="flex items-start justify-between gap-4">
                       <div>
@@ -756,7 +761,7 @@ export function ClientCard({
                           {formatLongDate(visit.start_time)} · {formatTime(visit.start_time)}
                         </p>
                         <p className="text-lg font-black italic tracking-tighter text-neutral-900 mt-1">
-                          {visit.treatment?.name || 'Custom Session'}
+                          {visitName(visit)}
                         </p>
                       </div>
                       <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-white border border-neutral-200 text-neutral-400">
@@ -799,12 +804,15 @@ export function ClientCard({
       {selectedVisit ? (
         <TreatmentVisitCard
           visit={selectedVisit}
-          onClose={() => setSelectedVisit(null)}
+          onClose={() => setSelectedVisitId(null)}
         />
       ) : null}
     </div>
   );
 }
+
+const visitName = (visit: ClientVisit) =>
+  visit.treatments.map((t) => t.name).join(' + ') || visit.treatment?.name || 'Custom Session';
 
 function DataBlock({
   label,

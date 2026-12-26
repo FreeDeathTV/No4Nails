@@ -5,6 +5,7 @@ import { useClientStore } from '@/stores/client-store';
 import { ClientList } from '@/features/clients/components/client-list';
 import { ClientForm } from '@/features/clients/components/client-form';
 import { ClientCard } from '@/features/clients/components/client-card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import type { Client } from '@/lib/types/client-types';
 
 /**
@@ -20,6 +21,7 @@ export default function ClientsPage() {
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
 
   useEffect(() => {
     fetchClients();
@@ -58,6 +60,7 @@ export default function ClientsPage() {
   const handleProfileDelete = async () => {
     if (!selectedClient) return;
     await deleteClient(selectedClient.id);
+    setIsConfirmingDelete(false);
     handleProfileClose();
   };
 
@@ -118,10 +121,26 @@ export default function ClientsPage() {
                 client={selectedClient}
                 onClose={handleProfileClose}
                 onEdit={handleProfileEdit}
-                onDelete={handleProfileDelete}
+                onDelete={() => setIsConfirmingDelete(true)}
               />
             </div>
           </div>
+        )}
+
+        {isConfirmingDelete && selectedClient && (
+          <ConfirmDialog
+            title="Delete this client for good?"
+            confirmLabel="Yes, delete client"
+            keepLabel="Keep client"
+            isDestructive
+            onConfirm={handleProfileDelete}
+            onKeep={() => setIsConfirmingDelete(false)}
+            failureMessage="Not deleted. A client with bookings or notes on record can’t be deleted yet."
+          >
+            <p>
+              <strong>{selectedClient.name}</strong> and their contact details will be removed. This can’t be undone.
+            </p>
+          </ConfirmDialog>
         )}
 
       </div>

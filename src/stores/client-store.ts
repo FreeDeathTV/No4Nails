@@ -104,7 +104,7 @@ export const useClientStore = create<ClientState>()(
 
         // Build UPDATE statement
         const setClause = Object.entries(data)
-          .map(([key, value]) => `${key} = ${typeof value === 'string' ? `'${value}'` : value}`)
+          .map(([key, value]) => `${key} = ${typeof value === 'string' ? `'${value.replace(/'/g, "''")}'` : value}`)
           .join(', ');
         
         await db.exec(`UPDATE clients SET ${setClause}, updated_at = '${new Date().toISOString()}' WHERE id = '${id}'`);

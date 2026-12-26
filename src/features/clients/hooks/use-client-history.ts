@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { addMinutes } from 'date-fns';
 import { getLocalDb } from '@/db';
 import { logger } from '@/lib/logger';
+import { useCalendarStore } from '@/stores/calendar-store';
 
 export interface ClientVisitColour {
   id: string;
@@ -50,6 +51,8 @@ interface ClientHistoryState {
 export function useClientHistory(clientId?: string | null): ClientHistoryState {
   const [history, setHistory] = useState<ClientVisit[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  // Changes whenever a booking does, so the history is read again.
+  const appointments = useCalendarStore((state) => state.appointments);
 
   useEffect(() => {
     if (!clientId) {
@@ -151,7 +154,7 @@ export function useClientHistory(clientId?: string | null): ClientHistoryState {
               note,
               created_at
             FROM appointment_notes
-            WHERE appointment_id = ANY('${JSON.stringify(appointmentIds)}')
+            WHERE appointment_id = ANY('{${appointmentIds.join(',')}}')
             ORDER BY created_at DESC
           `);
 
@@ -180,7 +183,7 @@ export function useClientHistory(clientId?: string | null): ClientHistoryState {
               price,
               duration_minutes
             FROM appointment_treatments
-            WHERE appointment_id = ANY('${JSON.stringify(appointmentIds)}')
+            WHERE appointment_id = ANY('{${appointmentIds.join(',')}}')
           `);
 
           treatmentsResult.rows.forEach((t: any) => {
@@ -215,7 +218,7 @@ export function useClientHistory(clientId?: string | null): ClientHistoryState {
     return () => {
       isActive = false;
     };
-  }, [clientId]);
+  }, [clientId, appointments]);
 
   return { history, isLoading };
 }

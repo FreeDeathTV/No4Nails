@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Calendar, Clock, X, Edit2, Save, Plus, Trash2 } from 'lucide-react';
 import { formatLongDate, formatTime } from '@/lib/utils/date-format-utils';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Portal } from '@/components/ui/portal';
 import type { ClientVisit } from '@/features/clients/hooks/use-client-history';
 import { useBookingMutations } from '@/features/bookings/hooks/use-booking-mutations';
@@ -46,6 +47,7 @@ export function TreatmentVisitCard({ visit, onClose }: TreatmentVisitCardProps) 
   const [editTreatmentData, setEditTreatmentData] = useState({ price: '', duration: 0 });
   
   const [isSaving, setIsSaving] = useState(false);
+  const [treatmentToRemove, setTreatmentToRemove] = useState<{ id: string; name: string } | null>(null);
 
   useEffect(() => {
     fetchTreatments();
@@ -163,30 +165,17 @@ export function TreatmentVisitCard({ visit, onClose }: TreatmentVisitCardProps) 
     }
   };
 
-  const handleRemoveTreatment = async (treatmentId: string) => {
-    // We need appointment_treatment_id, not treatment_id
-    // visit.treatments has it.
-    const t = visit.treatments.find(t => t.id === treatmentId); // wait, visit.treatments items have .id as the row id?
-    // In useClientHistory: id: t.id (which is appointment_treatments.id)
-    if (t) {
-      try {
-        await removeTreatmentFromAppointment(t.id, visit.id);
-      } catch (error) {
-        console.error('Failed to remove treatment', error);
-      }
-    }
-  };
-
   const startEditingTreatment = (t: any) => {
     setEditingTreatmentId(t.id);
-    setEditTreatmentData({ price: t.price, duration: t.duration_minutes });
+    setEditTreatmentData({ price: (Number(t.price) / 100).toFixed(2), duration: t.duration_minutes });
   };
 
   const saveEditedTreatment = async (id: string) => {
+    if (Number.isNaN(Number(editTreatmentData.price))) return;
     setIsSaving(true);
     try {
       await updateAppointmentTreatment(id, {
-        price: editTreatmentData.price,
+        price: String(Math.round(Number(editTreatmentData.price) * 100)),
         duration_minutes: Number(editTreatmentData.duration)
       });
       setEditingTreatmentId(null);
@@ -255,8 +244,9 @@ export function TreatmentVisitCard({ visit, onClose }: TreatmentVisitCardProps) 
                               <Edit2 size={14} />
                             </button>
                             <button 
-                              onClick={() => handleRemoveTreatment(t.id)}
-                              className="p-1 text-neutral-400 hover:text-rose-500"
+                              onClick={() => setTreatmentToRemove({ id: t.id, name: t.name })}
+                              aria-label={`Remove ${t.name}`}
+                              className="p-3 text-neutral-400 hover:text-rose-500"
                             >
                               <Trash2 size={14} />
                             </button>
@@ -265,7 +255,7 @@ export function TreatmentVisitCard({ visit, onClose }: TreatmentVisitCardProps) 
                         {editingTreatmentId === t.id && (
                           <div className="flex items-center gap-2 pt-2 border-t border-neutral-100">
                             <div className="flex-1 space-y-1">
-                              <label className="text-[10px] font-black uppercase text-neutral-400">Price</label>
+                              <label className="text-[10px] font-black uppercase text-neutral-400">Price (£)</label>
                               <input 
                                 type="text" 
                                 value={editTreatmentData.price} 
@@ -522,6 +512,23 @@ export function TreatmentVisitCard({ visit, onClose }: TreatmentVisitCardProps) 
           </div>
         </div>
         </div>
+        {treatmentToRemove && (
+          <ConfirmDialog
+            title="Remove this treatment?"
+            confirmLabel="Yes, remove it"
+            keepLabel="Keep it"
+            isDestructive
+            onConfirm={async () => {
+              await removeTreatmentFromAppointment(treatmentToRemove.id, visit.id);
+              setTreatmentToRemove(null);
+            }}
+            onKeep={() => setTreatmentToRemove(null)}
+          >
+            <p>
+              <strong>{treatmentToRemove.name}</strong> will come off this visit. The visit itself stays.
+            </p>
+          </ConfirmDialog>
+        )}
       </div>
     </Portal>
   );

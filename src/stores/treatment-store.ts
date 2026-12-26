@@ -142,7 +142,7 @@ export const useTreatmentStore = create<TreatmentState>()(
           // Build UPDATE statement
           const setClause = Object.entries(data)
             .filter(([key]) => key !== 'id') // Don't update the ID
-            .map(([key, value]) => `${key} = ${typeof value === 'string' ? `'${value}'` : value}`)
+            .map(([key, value]) => `${key} = ${typeof value === 'string' ? `'${value.replace(/'/g, "''")}'` : value}`)
             .join(', ');
           
           await db.exec(`UPDATE treatments SET ${setClause} WHERE id = '${data.id}'`);
@@ -228,7 +228,7 @@ export const useTreatmentStore = create<TreatmentState>()(
           // Build UPDATE statement
           const setClause = Object.entries(data)
             .filter(([key]) => key !== 'id') // Don't update the ID
-            .map(([key, value]) => `${key} = ${typeof value === 'string' ? `'${value}'` : value}`)
+            .map(([key, value]) => `${key} = ${typeof value === 'string' ? `'${value.replace(/'/g, "''")}'` : value}`)
             .join(', ');
           
           await db.exec(`UPDATE colours SET ${setClause} WHERE id = '${data.id}'`);

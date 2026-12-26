@@ -153,6 +153,7 @@ export function useBookingMutations() {
           const candidatesResult = await db.query(`
             SELECT * FROM appointments 
             WHERE id != '${appointmentId}' 
+            AND booking_status NOT IN ('cancelled', 'rejected')
             AND start_time >= '${dayStart.toISOString()}' 
             AND start_time <= '${dayEnd.toISOString()}'
           `);
@@ -247,7 +248,7 @@ export function useBookingMutations() {
       
       // Build dynamic update query
       const setClause = Object.entries(updatePayload)
-        .map(([key, value]) => `${key} = ${typeof value === 'string' ? `'${value}'` : value}`)
+        .map(([key, value]) => `${key} = ${typeof value === 'string' ? `'${value.replace(/'/g, "''")}'` : value}`)
         .join(', ');
       
       await db.exec(`UPDATE appointments SET ${setClause} WHERE id = '${id}'`);
@@ -256,19 +257,6 @@ export function useBookingMutations() {
       logger.info(`[TNR-INFO] Appointment ${id} updated`);
     } catch (error) {
       logger.error('[TNR-ERROR] Update failed', { error });
-      throw error;
-    }
-  };
-
-  const deleteAppointment = async (id: string) => {
-    const db = getLocalDb();
-
-    try {
-      await db.exec(`DELETE FROM appointments WHERE id = '${id}'`);
-      await fetchAppointments();
-      logger.info(`[TNR-INFO] Appointment ${id} deleted`);
-    } catch (error) {
-      logger.error('[TNR-ERROR] Delete failed', { error });
       throw error;
     }
   };
@@ -400,7 +388,7 @@ export function useBookingMutations() {
 
       // Build dynamic update query
       const setClause = Object.entries(payload)
-        .map(([key, value]) => `${key} = ${typeof value === 'string' ? `'${value}'` : value}`)
+        .map(([key, value]) => `${key} = ${typeof value === 'string' ? `'${value.replace(/'/g, "''")}'` : value}`)
         .join(', ');
       
       await db.exec(`UPDATE appointment_treatments SET ${setClause} WHERE id = '${id}'`);
@@ -443,7 +431,6 @@ export function useBookingMutations() {
   return {
     createAppointment,
     updateAppointment,
-    deleteAppointment,
     addAppointmentNote,
     addClientNote,
     acknowledgeMedicalNotes,
