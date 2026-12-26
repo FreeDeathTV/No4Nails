@@ -1,0 +1,27 @@
+// Runs the postbox on this computer: npm run postbox
+import { createServer } from 'node:http';
+import { openStore } from './node-store.ts';
+import { handle } from './postbox.ts';
+
+const store = openStore(process.env.POSTBOX_FILE);
+const port = Number(process.env.PORT ?? 4190);
+
+createServer(async (req, res) => {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 1_000_000) return req.destroy();
+    chunks.push(chunk);
+  }
+  const hasBody = req.method !== 'GET' && req.method !== 'OPTIONS';
+  const response = await handle(
+    new Request(`http://localhost${req.url}`, {
+      method: req.method,
+      headers: req.headers as Record<string, string>,
+      body: hasBody ? Buffer.concat(chunks) : undefined,
+    }),
+    { store, visitor: req.socket.remoteAddress ?? '', setupCode: process.env.SETUP_CODE }
+  );
+  res.writeHead(response.status, Object.fromEntries(response.headers)).end(await response.text());
+}).listen(port, '127.0.0.1', () => console.log(`Postbox on http://localhost:${port}`));

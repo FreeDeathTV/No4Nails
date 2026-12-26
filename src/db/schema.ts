@@ -204,6 +204,9 @@ export const appointments = pgTable('appointments', {
   discount: integer('discount'),
   payment_method: text('payment_method'),
 
+  /** The client's request this came from, if they booked online (ADR-029). */
+  online_request_id: text('online_request_id'),
+
   created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
@@ -386,3 +389,15 @@ export const appointmentColoursRelations = relations(appointmentColours, ({ one 
     references: [colours.id],
   }),
 }));
+
+// ONLINE BOOKING (ADR-029): one row while the page is on. Holds the only key that opens requests.
+export const onlineBooking = pgTable('online_booking', {
+  id: integer('id').primaryKey(),
+  shop_id: text('shop_id').notNull(),
+  public_key: text('public_key').notNull(),
+  private_key: text('private_key').notNull(),
+  owner_secret: text('owner_secret').notNull(),
+  shop_name: text('shop_name').notNull(),
+  notice_minutes: integer('notice_minutes').notNull(),
+  weeks_ahead: integer('weeks_ahead').notNull(),
+});

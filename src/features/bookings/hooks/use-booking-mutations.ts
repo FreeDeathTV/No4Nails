@@ -24,6 +24,10 @@ export interface CreateAppointmentInput {
   colour_id?: string | null; // New field
   /** The tech has chosen to double book. Clients can otherwise never overlap. */
   allow_clash?: boolean;
+  /** The client's request, when they booked online (ADR-029). */
+  online_request_id?: string;
+  /** The visit this one takes the place of. It is cancelled once this is saved. */
+  moved_from_id?: string;
 }
 
 const escapeSql = (text: string) => text.replace(/'/g, "''");
@@ -88,14 +92,14 @@ export function useBookingMutations() {
     const appointmentId = crypto.randomUUID();
 
     try {
-      if (start && !data.is_personal && !data.allow_clash && (await isTimeTaken(start, totalDuration, effectiveBuffer))) {
+      if (start && !data.is_personal && !data.allow_clash && (await isTimeTaken(start, totalDuration, effectiveBuffer, data.moved_from_id))) {
         throw new Error('That time is already taken. Pick a free time, or tick “Double book anyway”.');
       }
 
       // Create Appointment
       const appointmentSql = `
-        INSERT INTO appointments (id, client_id, start_time, buffer_duration_minutes, booking_status, is_personal, is_all_day, personal_title, notes, created_at, updated_at)
-        VALUES ('${appointmentId}', ${data.client_id ? `'${data.client_id}'` : 'NULL'}, ${start ? `'${start.toISOString()}'` : 'NULL'}, ${effectiveBuffer}, '${data.status}', ${data.is_personal ?? false}, ${data.is_all_day ?? false}, ${data.personal_title ? `'${escapeSql(data.personal_title)}'` : 'NULL'}, ${data.notes ? `'${escapeSql(data.notes)}'` : 'NULL'}, '${new Date().toISOString()}', '${new Date().toISOString()}')
+        INSERT INTO appointments (id, client_id, start_time, buffer_duration_minutes, booking_status, is_personal, is_all_day, personal_title, notes, online_request_id, created_at, updated_at)
+        VALUES ('${appointmentId}', ${data.client_id ? `'${data.client_id}'` : 'NULL'}, ${start ? `'${start.toISOString()}'` : 'NULL'}, ${effectiveBuffer}, '${data.status}', ${data.is_personal ?? false}, ${data.is_all_day ?? false}, ${data.personal_title ? `'${escapeSql(data.personal_title)}'` : 'NULL'}, ${data.notes ? `'${escapeSql(data.notes)}'` : 'NULL'}, ${data.online_request_id ? `'${escapeSql(data.online_request_id)}'` : 'NULL'}, '${new Date().toISOString()}', '${new Date().toISOString()}')
       `;
       await db.exec(appointmentSql);
 
@@ -128,6 +132,12 @@ export function useBookingMutations() {
         await db.exec(colourSql);
       }
       
+      if (data.moved_from_id) {
+        await db.query(`UPDATE appointments SET booking_status = 'cancelled', updated_at = now() WHERE id = $1`, [
+          data.moved_from_id,
+        ]);
+      }
+
       await fetchAppointments();
       logger.info(`[TNR-INFO] Appointment created and state hydrated`);
     } catch (error) {

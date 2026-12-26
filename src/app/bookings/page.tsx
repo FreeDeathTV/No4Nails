@@ -6,6 +6,7 @@ import { BookOpen, Search, Filter, Calendar } from 'lucide-react';
 
 import { useCalendarStore } from '@/stores/calendar-store';
 import { useBookingStore } from '@/stores/booking-store';
+import { OnlineRequests } from '@/features/online-booking/components/online-requests';
 import { BookingCard } from '@/features/bookings/components/booking-card';
 import { cn } from '@/lib/utils/cn';
 import { formatDisplayTime } from '@/lib/utils/date-format-utils';
@@ -73,6 +74,8 @@ export default function BookingsPage() {
             The Nail Room at No4 Registry
           </p>
         </header>
+
+        <OnlineRequests onChange={fetchBookings} />
 
         {/* SEARCH + FILTERS */}
         <div className="flex gap-3 bg-white p-4 rounded-[2rem] border border-neutral-200 shadow-sm">

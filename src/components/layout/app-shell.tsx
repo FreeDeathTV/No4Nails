@@ -1,11 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { AppSidebar } from '@/components/layout/app-sidebar';
 import { PhoneTabBar } from '@/components/layout/phone-tab-bar';
 import { BackupNotice } from '@/components/layout/backup-notice';
 import { InstallNotice } from '@/components/layout/install-notice';
 import { UpdateNotice } from '@/components/layout/update-notice';
+import { OnlineBookingSync } from '@/features/online-booking/components/online-booking-sync';
 import { DatabaseInUseError, openLocalDb } from '@/db';
 import { logger } from '@/lib/logger';
 import { cn } from '@/lib/utils/cn';
@@ -16,8 +18,14 @@ import { useTreatmentStore } from '@/stores/treatment-store';
 
 type BootState = 'opening' | 'ready' | 'in-use' | 'failed';
 
-/** Opens the diary, then shows the app. Never shows an empty diary if opening failed. */
 export function AppShell({ children }: { children: React.ReactNode }) {
+  // Clients open /book on their own phones. They must never get a diary, or its offline files.
+  const isClientPage = /^\/book\/?$/.test(usePathname());
+  return isClientPage ? <>{children}</> : <Diary>{children}</Diary>;
+}
+
+/** Opens the diary, then shows the app. Never shows an empty diary if opening failed. */
+function Diary({ children }: { children: React.ReactNode }) {
   const isSidebarOpen = useAppStore((state) => state.isSidebarOpen);
   const [boot, setBoot] = useState<BootState>('opening');
 
@@ -76,6 +84,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
       >
         <InstallNotice />
+        <OnlineBookingSync />
         <BackupNotice />
         {children}
       </main>

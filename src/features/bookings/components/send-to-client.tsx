@@ -3,8 +3,8 @@
 import { useEffect, useState } from 'react';
 import { CalendarPlus, MessageCircle, MessageSquare, X } from 'lucide-react';
 import { Portal } from '@/components/ui/portal';
+import { shareCalendarFile } from '@/features/bookings/utils/share-calendar-file';
 import {
-  calendarFile,
   clientMessage,
   internationalNumber,
   type BookingDetails,
@@ -13,6 +13,10 @@ import {
 interface SendToClientProps {
   booking: BookingDetails;
   phone: string | null | undefined;
+  /** Replaces the usual appointment details. */
+  text?: string;
+  title?: string;
+  hasCalendarFile?: boolean;
   onClose: () => void;
 }
 
@@ -20,8 +24,15 @@ const buttonStyle =
   'flex min-h-[3rem] w-full items-center justify-center gap-2 rounded-2xl border-2 border-neutral-300 px-4 text-base font-bold text-neutral-900 active:bg-neutral-100';
 
 /** Opens the tech's own WhatsApp or Messages with the details written. Nothing is sent until she presses send there. */
-export function SendToClient({ booking, phone, onClose }: SendToClientProps) {
-  const [message, setMessage] = useState(() => clientMessage(booking));
+export function SendToClient({
+  booking,
+  phone,
+  text: startingText,
+  title = 'Send to client',
+  hasCalendarFile = true,
+  onClose,
+}: SendToClientProps) {
+  const [message, setMessage] = useState(() => startingText ?? clientMessage(booking));
   const [hasFailed, setHasFailed] = useState(false);
   const number = internationalNumber(phone);
   const text = encodeURIComponent(message);
@@ -39,21 +50,10 @@ export function SendToClient({ booking, phone, onClose }: SendToClientProps) {
 
   const handleCalendarFile = async () => {
     setHasFailed(false);
-    const file = new File([calendarFile(booking)], 'nail-appointment.ics', { type: 'text/calendar' });
     try {
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file] });
-        return;
-      }
-      const url = URL.createObjectURL(file);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = file.name;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    } catch (error) {
-      // Closing the share sheet is not a failure.
-      if ((error as Error).name !== 'AbortError') setHasFailed(true);
+      await shareCalendarFile(booking);
+    } catch {
+      setHasFailed(true);
     }
   };
 
@@ -70,12 +70,12 @@ export function SendToClient({ booking, phone, onClose }: SendToClientProps) {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Send to client"
+          aria-label={title}
           className="sheet max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-3xl bg-white shadow-2xl"
         >
           <div className="space-y-4 p-6">
             <div className="flex items-center justify-between">
-              <h2 className="text-xl font-black tracking-tight text-neutral-900">Send to client</h2>
+              <h2 className="text-xl font-black tracking-tight text-neutral-900">{title}</h2>
               <button type="button" aria-label="Close" onClick={onClose} className="p-3 text-neutral-500">
                 <X size={20} />
               </button>
@@ -103,11 +103,13 @@ export function SendToClient({ booking, phone, onClose }: SendToClientProps) {
             <a href={`sms:${number ? `+${number}` : ''}?&body=${text}`} className={buttonStyle}>
               <MessageSquare size={18} /> Text message
             </a>
-            <button type="button" onClick={handleCalendarFile} className={buttonStyle}>
-              <CalendarPlus size={18} /> Calendar file
-            </button>
+            {hasCalendarFile && (
+              <button type="button" onClick={handleCalendarFile} className={buttonStyle}>
+                <CalendarPlus size={18} /> Calendar file
+              </button>
+            )}
             <p className="text-sm text-neutral-600">
-              WhatsApp and text open with this message ready. You press send. The calendar file is shared separately.
+              WhatsApp and text open with this message ready. You press send.{hasCalendarFile && ' The calendar file is shared separately.'}
             </p>
             {hasFailed && (
               <p role="alert" className="text-sm font-bold text-red-700">

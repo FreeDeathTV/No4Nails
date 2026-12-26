@@ -10,6 +10,7 @@ import { useBookingStore } from "@/stores/booking-store";
 import { useClientStore } from "@/stores/client-store";
 import { useTreatmentStore } from "@/stores/treatment-store";
 import { logger } from "@/lib/logger";
+import { OnlineBookingSettings } from "@/features/online-booking/components/online-booking-settings";
 import { BackupSection } from "@/features/settings/components/backup-section";
 import { DeviceStatus } from "@/features/settings/components/device-status";
 
@@ -83,6 +84,8 @@ export default function SettingsPage() {
             </h2>
             <SettingsForm />
           </section>
+
+          <OnlineBookingSettings />
 
           <DeviceStatus />
 

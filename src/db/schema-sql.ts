@@ -148,6 +148,20 @@ export const SCHEMA_SQL = `
   ALTER TABLE appointments ADD COLUMN IF NOT EXISTS discount INTEGER;
   ALTER TABLE appointments ADD COLUMN IF NOT EXISTS payment_method TEXT;
 
+  -- Client booking (ADR-029). One row while the page is switched on. Holds the only key that opens requests.
+  ALTER TABLE appointments ADD COLUMN IF NOT EXISTS online_request_id TEXT;
+
+  CREATE TABLE IF NOT EXISTS online_booking (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    shop_id TEXT NOT NULL,
+    public_key TEXT NOT NULL,
+    private_key TEXT NOT NULL,
+    owner_secret TEXT NOT NULL,
+    shop_name TEXT NOT NULL,
+    notice_minutes INTEGER NOT NULL,
+    weeks_ahead INTEGER NOT NULL
+  );
+
   -- status uses appointment_treatment_status (NOT booking_status).
   -- Tracks service-delivery state per treatment line, not payment/approval.
   CREATE TABLE IF NOT EXISTS appointment_treatments (

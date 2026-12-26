@@ -11,7 +11,9 @@
     "preview": "node scripts/preview.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:app": "node tests/app/run.mjs"
+    "test:app": "node tests/app/run.mjs",
+    "test:booking": "NEXT_PUBLIC_POSTBOX_URL=http://localhost:4190 npm run build && node tests/app/booking.mjs",
+    "postbox": "node postbox/serve.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.2.12",
@@ -33,13 +35,13 @@
     "zustand": "^5.0.0"
   },
   "devDependencies": {
-    "@types/node": "^20.16.10",
+    "@types/node": "^22.20.8",
     "@types/react": "^18.3.10",
     "@types/react-dom": "^18.3.0",
+    "playwright-core": "^1.49.0",
     "postcss": "^8.4.47",
     "tailwindcss": "^3.4.13",
     "typescript": "^5.9.3",
-    "vitest": "^4.0.18",
-    "playwright-core": "^1.49.0"
+    "vitest": "^4.0.18"
   }
 }

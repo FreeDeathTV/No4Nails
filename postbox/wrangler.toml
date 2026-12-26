@@ -1,0 +1,8 @@
+name = "no4nails-postbox"
+main = "cloudflare.ts"
+compatibility_date = "2026-09-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "no4nails-postbox"
+database_id = "fill-in-after-creating-it"

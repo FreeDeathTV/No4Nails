@@ -55,10 +55,22 @@ completed_at	timestamptz	Set when payment is taken at checkout; null until then 
 amount_paid	int	Pence actually taken, after any discount
 discount	int	Pence taken off
 payment_method	text	cash, card, bank or other
+online_request_id	text	The client's online request, if they booked online (ADR 029)
 created_at	timestamptz	Required
 updated_at	timestamptz	Required
 Total Block Calculation (ADR 012 + ADR 016):  
 service_duration_minutes + buffer_duration_minutes
+
+Table: online_booking
+Field	Type	Notes
+id	int (pk)	Always 1: one row while the client booking page is on (ADR 029)
+shop_id	text	Address of the page, and fingerprint of its key
+public_key	text	Locks requests
+private_key	text	Opens requests. Never leaves this device except in a backup
+owner_secret	text	Proves to the postbox that this is her page
+shop_name	text	Shown to clients
+notice_minutes	int	Least warning before a visit
+weeks_ahead	int	How far ahead clients can book
 
 Table: appointment_notes
 Field	Type

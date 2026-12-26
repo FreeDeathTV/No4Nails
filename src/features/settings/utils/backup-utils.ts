@@ -15,6 +15,7 @@ const TABLES = [
   'appointment_notes',
   'client_notes',
   'appointment_colours',
+  'online_booking',
 ] as const;
 
 export interface BackupData {
@@ -127,6 +128,8 @@ export async function importData(file: File, password?: string): Promise<void> {
 
   await getLocalDb().transaction(async (tx) => {
     for (const table of [...TABLES].reverse()) {
+      // Older backups know nothing of the booking page, so leave it running.
+      if (table === 'online_booking' && !backup.data[table]) continue;
       await tx.exec(`DELETE FROM ${table}`);
     }
 
