@@ -20,6 +20,8 @@ import type { BookingWithDetails } from '@/features/bookings/types/booking-types
 interface BookingCardProps {
   appointment: BookingWithDetails;
   onClose: () => void;
+  /** Given where the calendar is not already on screen. */
+  onViewInCalendar?: () => void;
 }
 
 /**
@@ -27,7 +29,7 @@ interface BookingCardProps {
  * Logic: Preserved Cancellation Saga (ADR-011) & Success Routing.
  * Visual: High-contrast WOW palette, Rose-tinted shadows, and Glassmorphism.
  */
-export function BookingCard({ appointment, onClose }: BookingCardProps) {
+export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const [showClientProfile, setShowClientProfile] = useState(false);
@@ -265,6 +267,17 @@ export function BookingCard({ appointment, onClose }: BookingCardProps) {
               <p className="text-lg font-bold text-neutral-900">{duration}m</p>
             </div>
           </div>
+
+          {onViewInCalendar && (
+            <button
+              type="button"
+              onClick={onViewInCalendar}
+              className="flex min-h-[3rem] w-full items-center justify-center gap-2 rounded-2xl border-2 border-neutral-300 px-4 text-base font-bold text-neutral-900 active:bg-neutral-100"
+            >
+              <Calendar size={18} />
+              View in calendar
+            </button>
+          )}
 
           {/* Treatments List */}
           <div className="space-y-2">

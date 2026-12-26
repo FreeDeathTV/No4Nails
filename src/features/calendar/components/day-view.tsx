@@ -14,6 +14,8 @@ const SWIPE_DISTANCE = 70;
 interface DayViewProps {
   date: Date;
   bookings: BookingWithDetails[];
+  /** The booking to point out, when arriving from the bookings list. */
+  shownId?: string;
   onDateChange: (date: Date) => void;
   onSelectSlot: (slot: Date) => void;
 }
@@ -22,7 +24,7 @@ const px = (minutes: number) => (minutes / 60) * HOUR_HEIGHT;
 const hourOf = (time: string | undefined, fallback: number) => parseInt(time ?? '', 10) || fallback;
 
 /** One day as a timeline, with each booking drawn to its real length. For phones. */
-export function DayView({ date, bookings, onDateChange, onSelectSlot }: DayViewProps) {
+export function DayView({ date, bookings, shownId, onDateChange, onSelectSlot }: DayViewProps) {
   const settings = useSettingsStore((state) => state.settings);
   const [openId, setOpenId] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
@@ -78,6 +80,7 @@ export function DayView({ date, bookings, onDateChange, onSelectSlot }: DayViewP
         <button
           key={booking.id}
           type="button"
+          data-booking-id={booking.id}
           onClick={() => setOpenId(booking.id)}
           className="mx-4 mb-2 block w-[calc(100%-2rem)] rounded-xl bg-neutral-800 px-4 py-3 text-left text-sm font-bold text-white"
         >
@@ -118,6 +121,7 @@ export function DayView({ date, bookings, onDateChange, onSelectSlot }: DayViewP
             return (
               <div
                 key={booking.id}
+                data-booking-id={booking.id}
                 className="absolute px-0.5"
                 style={{
                   top: px(block.startMinute - firstHour * 60) + 1,
@@ -126,7 +130,7 @@ export function DayView({ date, bookings, onDateChange, onSelectSlot }: DayViewP
                   width: `${width}%`,
                 }}
               >
-                <div className="h-full overflow-hidden rounded-xl bg-neutral-200">
+                <div className={cn('h-full overflow-hidden rounded-xl bg-neutral-200', booking.id === shownId && 'booking-shown')}>
                   <button
                     type="button"
                     onClick={() => setOpenId(booking.id)}

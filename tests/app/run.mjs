@@ -312,6 +312,58 @@ await step('iPhone: cancelling, completing, removing and deleting all ask first'
   await tap('Keep client');
   await fresh.close();
 });
+await step('View in calendar opens the right week with the booking on screen (iPad and iPhone)', async () => {
+  const fresh = await playwright[engine].launch(engine === 'chromium' ? { channel: 'chrome', args: ['--no-sandbox'] } : {});
+  // An 8pm booking five weeks away: outside opening hours and nowhere near this week.
+  const moved = JSON.parse(readFileSync(backup, 'utf8'));
+  const start = new Date();
+  start.setDate(start.getDate() + 35);
+  start.setHours(20, 0, 0, 0);
+  moved.data.appointments[0].start_time = start.toISOString();
+  const file = join(work, 'moved.json');
+  writeFileSync(file, JSON.stringify(moved));
+
+  for (const name of ['iPad Mini landscape', 'iPhone SE']) {
+    const { defaultBrowserType, ...options } = playwright.devices[name];
+    const device = await fresh.newContext({ ...options, timezoneId: 'Europe/London', locale: 'en-GB' });
+    const page = await device.newPage();
+    page.setDefaultTimeout(8000);
+    page.on('pageerror', (e) => problems.push(e.message));
+    page.on('dialog', (d) => d.accept());
+    await page.goto(`${BASE}/settings/`);
+    await page.locator('input[type=file]').waitFor({ state: 'attached' });
+    await Promise.all([page.waitForEvent('load'), page.locator('input[type=file]').setInputFiles(file)]);
+
+    const link = (label) => page.getByRole('link', { name: label }).locator('visible=true').first();
+    await link('Bookings').click();
+    await page.locator('h3', { hasText: 'Jane Smith' }).click();
+    await shot(page, `view-button-${name}`);
+    await page.getByRole('button', { name: 'View in calendar' }).click();
+    const block = page.locator(`[data-booking-id="${moved.data.appointments[0].id}"]`).first();
+    await block.waitFor();
+    await page.waitForTimeout(500);
+    const box = await block.boundingBox();
+    const { width, height } = page.viewportSize();
+    assert.ok(box.y >= 0 && box.y + 40 < height && box.x >= 0 && box.x < width, `${name}: booking is off screen at ${JSON.stringify(box)}`);
+    await shot(page, `view-calendar-${name}`);
+
+    // Leaving and coming back starts at today again.
+    await link('Bookings').click();
+    await page.locator('h3', { hasText: 'Jane Smith' }).waitFor();
+    await link('Calendar').click();
+    await page.waitForTimeout(700);
+    assert.equal(await block.count(), 0, `${name}: calendar should be back at this week`);
+
+    // Cancelling from the list takes it off the list straight away.
+    await link('Bookings').click();
+    await page.locator('h3', { hasText: 'Jane Smith' }).click();
+    await page.getByRole('button', { name: 'Cancel booking' }).click();
+    await page.getByRole('button', { name: 'Yes, cancel booking' }).click();
+    await page.getByText('No bookings found').waitFor();
+    await device.close();
+  }
+  await fresh.close();
+});
 await step('Nothing was sent to any other website', () => assert.deepEqual([...strangers], []));
 await step('No errors in the browser', () => assert.deepEqual([...new Set(problems)], []));
 

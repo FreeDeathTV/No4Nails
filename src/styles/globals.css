@@ -99,3 +99,17 @@
     font-size: 11px;
   }
 }
+
+/* The booking someone asked to see in the calendar: outlined for a few seconds, then normal. */
+.booking-shown {
+  outline: 4px solid transparent;
+  outline-offset: -4px;
+  animation: booking-shown 6s ease-out;
+}
+
+@keyframes booking-shown {
+  0%,
+  80% {
+    outline-color: #171717;
+  }
+}

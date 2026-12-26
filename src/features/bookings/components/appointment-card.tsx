@@ -11,7 +11,7 @@ import { ColourPicker } from '@/features/colours/components/colour-picker';
 import { BookingCard } from '@/features/bookings/components/booking-card';
 import type { BookingWithDetails } from '@/features/bookings/types/booking-types';
 
-export function AppointmentCard({ appointment }: { appointment: BookingWithDetails }) {
+export function AppointmentCard({ appointment, isShown = false }: { appointment: BookingWithDetails; isShown?: boolean }) {
   const [isOpen, setIsOpen] = useState(false);
   const [showTreatmentPicker, setShowTreatmentPicker] = useState(false);
   const [showColourPicker, setShowColourPicker] = useState(false);
@@ -95,7 +95,9 @@ export function AppointmentCard({ appointment }: { appointment: BookingWithDetai
   return (
     <>
       <div 
+        data-booking-id={appointment.id}
         className={cn(
+          isShown && 'booking-shown',
           "absolute inset-x-1.5 p-3 rounded-2xl transition-all cursor-pointer select-none",
           "border-2 hover:scale-[1.03] active:scale-95 z-30",
           // The WOW Palette: Using the Navigation Power Rose

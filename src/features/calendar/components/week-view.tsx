@@ -38,7 +38,11 @@ export function WeekView() {
   const { settings } = useSettingsStore();
   const isPhone = useIsPhone();
 
-  const [cursorDate, setCursorDate] = useState(new Date());
+  // Taken once on arrival, so coming back to the calendar later starts afresh.
+  const [shown] = useState(() => useCalendarStore.getState().bookingToShow);
+  const hasScrolledFor = useRef<boolean | null>(null);
+  const lastSelectedDate = useRef(selectedDate);
+  const [cursorDate, setCursorDate] = useState(shown?.start ?? selectedDate);
   const [showBooking, setShowBooking] = useState(false);
   const [selectedSlot, setSelectedSlot] = useState<Date | null>(null);
   const [bossMode, setBossMode] = useState(false);
@@ -52,9 +56,15 @@ export function WeekView() {
       endHour = Math.max(endHour, 21);
     }
 
+    // Never hide the booking we were asked to show, even if it is outside opening hours.
+    if (shown) {
+      startHour = Math.min(startHour, shown.start.getHours());
+      endHour = Math.max(endHour, shown.start.getHours());
+    }
+
     const length = Math.max(1, endHour - startHour + 1);
     return Array.from({ length }, (_, i) => i + startHour);
-  }, [settings.opening_time, settings.closing_time, bossMode]);
+  }, [settings.opening_time, settings.closing_time, bossMode, shown]);
 
   const daysToRender = viewMode === 'week' ? 7 : viewMode === '2week' ? 14 : 21;
 
@@ -68,6 +78,8 @@ export function WeekView() {
   }, [fetchAppointments]);
 
   useEffect(() => {
+    if (lastSelectedDate.current === selectedDate) return;
+    lastSelectedDate.current = selectedDate;
     setCursorDate(selectedDate);
   }, [selectedDate]);
 
@@ -81,6 +93,19 @@ export function WeekView() {
   useEffect(() => {
     if (isPhone) window.scrollTo(0, 0);
   }, [isPhone, viewMode]);
+
+  useEffect(() => {
+    useCalendarStore.getState().setBookingToShow(null);
+  }, []);
+
+  // Once per layout: bring the booking into view as soon as it has loaded.
+  useEffect(() => {
+    if (!shown || hasScrolledFor.current === isPhone) return;
+    const element = document.querySelector(`[data-booking-id="${shown.id}"]`);
+    if (!element) return;
+    hasScrolledFor.current = isPhone;
+    element.scrollIntoView({ block: 'center', inline: 'center' });
+  }, [shown, isPhone, appointments]);
 
   // FIXED: Consolidated Close logic to satisfy BookingForm onClose prop requirement
   const handleCloseBooking = () => {
@@ -118,6 +143,7 @@ export function WeekView() {
           <DayView
             date={cursorDate}
             bookings={appointments}
+            shownId={shown?.id}
             onDateChange={setCursorDate}
             onSelectSlot={(slot) => {
               setSelectedSlot(slot);
@@ -228,7 +254,7 @@ export function WeekView() {
                                     return overlaps;
                                   })
                                   .map((a) => (
-                                    <AppointmentCard key={a.id} appointment={a} />
+                                    <AppointmentCard key={a.id} appointment={a} isShown={a.id === shown?.id} />
                                   ))}
                               </div>
                             </div>

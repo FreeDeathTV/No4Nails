@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { BookOpen, Search, Filter, Calendar } from 'lucide-react';
 
+import { useCalendarStore } from '@/stores/calendar-store';
 import { useBookingStore } from '@/stores/booking-store';
 import { BookingCard } from '@/features/bookings/components/booking-card';
 import { cn } from '@/lib/utils/cn';
@@ -18,6 +20,8 @@ import type { BookingWithDetails } from '@/features/bookings/types/booking-types
  */
 export default function BookingsPage() {
   const { bookings, isLoading, fetchBookings } = useBookingStore();
+  const router = useRouter();
+  const setBookingToShow = useCalendarStore((state) => state.setBookingToShow);
   const [query, setQuery] = useState('');
   const [selectedBooking, setSelectedBooking] = useState<BookingWithDetails | null>(null);
 
@@ -26,6 +30,11 @@ export default function BookingsPage() {
   }, [fetchBookings]);
 
         // Filter out personal events and apply search query
+  const handleViewInCalendar = (booking: BookingWithDetails) => {
+    setBookingToShow({ id: booking.id, start: new Date(booking.start_time as Date | string) });
+    router.push('/');
+  };
+
   const filtered = bookings.filter((b: BookingWithDetails) => {
     // FIX: isPersonal -> is_personal
     if (b.is_personal) return false;
@@ -155,7 +164,11 @@ export default function BookingsPage() {
       {selectedBooking ? (
         <BookingCard
           appointment={selectedBooking}
-          onClose={() => setSelectedBooking(null)}
+          onClose={() => {
+            setSelectedBooking(null);
+            fetchBookings(); // it may have been cancelled or changed
+          }}
+          onViewInCalendar={selectedBooking.start_time ? () => handleViewInCalendar(selectedBooking) : undefined}
         />
       ) : null}
     </div>

@@ -17,12 +17,15 @@ interface CalendarState {
   selectedDate: Date;
   viewMode: 'week' | '2week' | '3week' | 'month';
   isLoading: boolean;
+  /** A booking the calendar should open on, point out, and then forget. */
+  bookingToShow: { id: string; start: Date } | null;
 
   // Actions
   fetchAppointments: () => Promise<void>;
   setAppointments: (appointments: BookingWithDetails[]) => void;
   addAppointment: (appointment: BookingWithDetails) => void;
   updateAppointment: (id: string, updates: Partial<BookingWithDetails>) => void;
+  setBookingToShow: (booking: { id: string; start: Date } | null) => void;
   setSelectedDate: (date: Date) => void;
   setViewMode: (mode: 'week' | '2week' | '3week' | 'month') => void;
 }
@@ -33,6 +36,7 @@ export const useCalendarStore = create<CalendarState>()(
     selectedDate: new Date(),
     viewMode: 'week',
     isLoading: false,
+    bookingToShow: null,
 
     fetchAppointments: async () => {
       set({ isLoading: true });
@@ -136,6 +140,13 @@ export const useCalendarStore = create<CalendarState>()(
             ...updates,
           };
         }
+      }),
+
+    // The month view has no individual bookings, so it gives way to the week.
+    setBookingToShow: (booking) =>
+      set((state) => {
+        state.bookingToShow = booking;
+        if (booking && state.viewMode === 'month') state.viewMode = 'week';
       }),
 
     setSelectedDate: (date) =>
