@@ -9,6 +9,7 @@ import { CalendarHeader } from './calendar-header';
 import { CalendarRibbon } from './calendar-ribbon';
 import { AppointmentCard } from '@/features/bookings/components/appointment-card'; 
 import { BookingForm } from '@/features/bookings/components/booking-form';
+import { layoutDay } from '@/features/calendar/utils/day-layout';
 import { MonthView } from './month-view';
 import { DayView } from './day-view';
 import { PhoneCalendarHeader } from './phone-calendar-header';
@@ -28,6 +29,8 @@ import {
  * Logic: ADR-013 (12h Display) 
  * Fix: Resolved Prop Error 2741 (missing onClose).
  */
+const HOUR_HEIGHT = 128; // the h-32 rows below
+
 export function WeekView() {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const appointments = useCalendarStore((s) => s.appointments);
@@ -47,6 +50,23 @@ export function WeekView() {
   const [selectedSlot, setSelectedSlot] = useState<Date | null>(null);
   const [bossMode, setBossMode] = useState(false);
 
+  const daysToRender = viewMode === 'week' ? 7 : viewMode === '2week' ? 14 : 21;
+
+  const weekDays = useMemo(() => {
+    const start = startOfWeek(cursorDate, { weekStartsOn: 1 });
+    return Array.from({ length: daysToRender }, (_, i) => addDays(start, i));
+  }, [cursorDate, daysToRender]);
+
+  const blocksByDay = useMemo(
+    () =>
+      weekDays.map((day) =>
+        layoutDay(
+          appointments.filter((a) => a.start_time && !a.is_all_day && isSameDay(new Date(a.start_time as Date | string), day))
+        )
+      ),
+    [weekDays, appointments]
+  );
+
   const timeSlots = useMemo(() => {
     let startHour = parseInt(settings.opening_time?.split(':')[0] || '11');
     let endHour = parseInt(settings.closing_time?.split(':')[0] || '16');
@@ -56,22 +76,15 @@ export function WeekView() {
       endHour = Math.max(endHour, 21);
     }
 
-    // Never hide the booking we were asked to show, even if it is outside opening hours.
-    if (shown) {
-      startHour = Math.min(startHour, shown.start.getHours());
-      endHour = Math.max(endHour, shown.start.getHours());
+    // Stretched so a booking outside opening hours is never hidden.
+    for (const { startMinute, serviceMinutes, bufferMinutes } of blocksByDay.flat()) {
+      startHour = Math.min(startHour, Math.floor(startMinute / 60));
+      endHour = Math.max(endHour, Math.min(24, Math.ceil((startMinute + serviceMinutes + bufferMinutes) / 60)) - 1);
     }
 
     const length = Math.max(1, endHour - startHour + 1);
     return Array.from({ length }, (_, i) => i + startHour);
-  }, [settings.opening_time, settings.closing_time, bossMode, shown]);
-
-  const daysToRender = viewMode === 'week' ? 7 : viewMode === '2week' ? 14 : 21;
-
-  const weekDays = useMemo(() => {
-    const start = startOfWeek(cursorDate, { weekStartsOn: 1 });
-    return Array.from({ length: daysToRender }, (_, i) => addDays(start, i));
-  }, [cursorDate, daysToRender]);
+  }, [settings.opening_time, settings.closing_time, bossMode, blocksByDay]);
 
   useEffect(() => {
     fetchAppointments();
@@ -194,7 +207,7 @@ export function WeekView() {
                 </div>
 
                 <div className={cn('relative grid', gridCols)}>
-                  {weekDays.map((day) => {
+                  {weekDays.map((day, dayIndex) => {
                     const isWeekend = day.getDay() === 0 || day.getDay() === 6;
                     return (
                       <div
@@ -202,7 +215,7 @@ export function WeekView() {
                         className={cn(
                           'relative border-r border-neutral-100 last:border-0 min-h-full',
                           isToday(day) && 'bg-rose-50/10',
-                          isWeekend && 'bg-neutral-200 opacity-60'
+                          isWeekend && 'bg-neutral-100'
                         )}
                       >
                         {timeSlots.map((hour) => {
@@ -215,51 +228,30 @@ export function WeekView() {
                                 setSelectedSlot(slot);
                                 setShowBooking(true);
                               }}
-                            >
-                              <div className="absolute inset-0 p-1 flex flex-col gap-1 overflow-hidden">
-                                {appointments
-                                  .filter((a) => {
-                                    if (!a.start_time) return false;
-                                    const start = new Date(a.start_time as string | number | Date);
-                                    
-                                    // Check if this appointment should appear in this time slot
-                                    // An appointment appears in a time slot if the appointment overlaps with that hour
-                                    
-                                    const isSameDay = (
-                                      start.getDate() === day.getDate() &&
-                                      start.getMonth() === day.getMonth() &&
-                                      start.getFullYear() === day.getFullYear()
-                                    );
-                                    
-                                    if (!isSameDay) return false;
-                                    
-                                    // Calculate total duration including buffer
-                                    const serviceDuration = a.treatments?.reduce((sum, t) => sum + t.duration_minutes, 0) || a.treatment?.service_duration_minutes || 60;
-                                    const bufferDuration = a.buffer_duration_minutes || 0;
-                                    const totalMinutes = serviceDuration + bufferDuration;
-                                    
-                                    // Calculate appointment end time
-                                    const appointmentEnd = new Date(start.getTime() + totalMinutes * 60000);
-                                    
-                                    // Calculate the time slot boundaries for this hour
-                                    const slotStart = setHours(setMinutes(day, 0), hour);
-                                    const slotEnd = setHours(setMinutes(day, 59), hour);
-                                    
-                                    // Check if appointment overlaps with this time slot
-                                    // Appointment overlaps if:
-                                    // - Appointment starts before the slot ends AND
-                                    // - Appointment ends after the slot starts
-                                    const overlaps = start < slotEnd && appointmentEnd > slotStart;
-                                    
-                                    return overlaps;
-                                  })
-                                  .map((a) => (
-                                    <AppointmentCard key={a.id} appointment={a} isShown={a.id === shown?.id} />
-                                  ))}
-                              </div>
-                            </div>
+                            />
                           );
                         })}
+                        {appointments
+                          .filter((a) => a.is_all_day && a.start_time && isSameDay(new Date(a.start_time as Date | string), day))
+                          .map((a) => (
+                            <div key={a.id} className="absolute inset-x-0 top-0 z-20 h-16">
+                              <AppointmentCard appointment={a} isShown={a.id === shown?.id} />
+                            </div>
+                          ))}
+                        {blocksByDay[dayIndex].map(({ booking, startMinute, serviceMinutes, bufferMinutes, column, columns }) => (
+                          <div
+                            key={booking.id}
+                            className="absolute"
+                            style={{
+                              top: ((startMinute - timeSlots[0] * 60) / 60) * HOUR_HEIGHT,
+                              height: ((serviceMinutes + bufferMinutes) / 60) * HOUR_HEIGHT,
+                              left: `${(column / columns) * 100}%`,
+                              width: `${100 / columns}%`,
+                            }}
+                          >
+                            <AppointmentCard appointment={booking} isShown={booking.id === shown?.id} />
+                          </div>
+                        ))}
                       </div>
                     );
                   })}

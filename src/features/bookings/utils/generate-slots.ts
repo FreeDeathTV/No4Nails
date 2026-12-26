@@ -1,4 +1,5 @@
 import { addMinutes, isBefore, startOfDay, setHours, setMinutes } from 'date-fns';
+import { isSlotClashing } from '@/lib/utils/clash-detection-utils';
 import type { SchedulableAppointment } from '@/lib/types/appointment-types';
 import type { Treatment } from '@/lib/types/treatment-types';
 import type { Settings } from '@/lib/types/settings-types';
@@ -30,19 +31,8 @@ export function generateSlotsForDay(
 
   while (isBefore(addMinutes(cursor, total_duration), addMinutes(endLimit, 1))) {
     const slotStart = new Date(cursor);
-    const slotEnd = addMinutes(slotStart, total_duration);
 
-    // 3. Data Model Integrity: Use snake_case keys 
-    const clash = appointments.some((appt) => {
-      if (!appt.start_time) return false;
-      const apptStart = new Date(appt.start_time);
-      
-      // Calculate apptEnd from treatments
-      const apptDuration = appt.treatments.reduce((sum, t) => sum + t.duration_minutes, 0);
-      const apptEnd = addMinutes(apptStart, apptDuration + appt.buffer_duration_minutes);
-      
-      return slotStart < apptEnd && slotEnd > apptStart;
-    });
+    const clash = isSlotClashing(slotStart, treatment.service_duration_minutes, buffer, appointments);
 
     if (!clash) {
       slots.push(slotStart); // Return Date object, NOT string 

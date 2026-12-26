@@ -138,7 +138,6 @@ features/bookings/
 │   booking-types.ts
 │
 └── utils/
-    calc-availability-utils.ts
     generate-slots.ts
 5.2 budget
 Code

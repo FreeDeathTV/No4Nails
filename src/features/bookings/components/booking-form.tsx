@@ -6,8 +6,8 @@ import { format, isValid, parseISO, isBefore, startOfToday } from 'date-fns';
 import { TimeSlotPicker } from '@/features/bookings/components/time-slot-picker';
 import { ColourPicker } from '@/features/colours/components/colour-picker';
 import { useBookingMutations } from '@/features/bookings/hooks/use-booking-mutations';
-import { calcAvailability } from '@/features/bookings/utils/calc-availability-utils';
 import { generateSlotsForDay } from '@/features/bookings/utils/generate-slots';
+import { isSlotClashing } from '@/lib/utils/clash-detection-utils';
 import { formatTime } from '@/lib/utils/date-format-utils';
 import { logger } from '@/lib/logger';
 import { useCalendarStore } from '@/stores/calendar-store';
@@ -34,6 +34,7 @@ const HTML_INPUT_FORMAT = "yyyy-MM-dd'T'HH:mm";
  */
 export function BookingForm({ selectedSlot, onClose, onSuccess }: BookingFormProps) {
   const formRef = useRef<HTMLDivElement>(null);
+  const isSaving = useRef(false);
   
   const { treatments } = useTreatmentStore();
   const { clients } = useClientStore();
@@ -106,22 +107,14 @@ export function BookingForm({ selectedSlot, onClose, onSuccess }: BookingFormPro
 
   const isPastDate = useMemo(() => isBefore(startAsDate, startOfToday()), [startAsDate]);
 
-  /**
-   * Authority: ADR 012 Smart Buffer Logic
-   * Note: Duration must include the dynamic buffer override.
-   */
-  const availability = useMemo(() => {
-    if (!startAsDate || !isValid(startAsDate) || !virtualTreatment || !settings) return null;
-
-    return calcAvailability({
-      selected_start: startAsDate,
-      duration_minutes: virtualTreatment.service_duration_minutes,
-      new_buffer_minutes: bufferMinutes,
-      override_enabled: overrideEnabled,
-      appointments: appointments as unknown as SchedulableAppointment[],
-      settings,
-    });
-  }, [appointments, bufferMinutes, overrideEnabled, virtualTreatment, startAsDate, settings]);
+  /** The booking in the way of the chosen time, if there is one. */
+  const clashingBooking = useMemo(
+    () =>
+      totalDuration > 0
+        ? appointments.find((a) => isSlotClashing(startAsDate, totalDuration, bufferMinutes, [a])) ?? null
+        : null,
+    [appointments, startAsDate, totalDuration, bufferMinutes]
+  );
 
   /**
    * FIX: Corrected signature for generateSlotsForDay (ADR 012)
@@ -147,8 +140,11 @@ export function BookingForm({ selectedSlot, onClose, onSuccess }: BookingFormPro
       return;
     }
 
+    if (isSaving.current) return; // a double tap must not book twice
+    isSaving.current = true;
     try {
       await createAppointment({
+        allow_clash: overrideEnabled,
         client_id: clientId,
         treatment_ids: treatmentIds,
         start_time: startAsDate.toISOString(),
@@ -165,6 +161,8 @@ export function BookingForm({ selectedSlot, onClose, onSuccess }: BookingFormPro
     } catch (err: any) {
       logger.error('[TNR-ERROR] Booking submission failed', { err });
       setError(err.message || 'Failed to create appointment');
+    } finally {
+      isSaving.current = false;
     }
   };
 
@@ -187,16 +185,6 @@ export function BookingForm({ selectedSlot, onClose, onSuccess }: BookingFormPro
               </svg>
             </button>
           </div>
-
-          {availability?.clash && (
-            <div className={`p-4 border text-xs font-bold rounded-2xl ${
-              overrideEnabled ? 'bg-red-50 border-red-200 text-red-600' : 'bg-amber-50 border-amber-200 text-amber-700'
-            }`}>
-              {overrideEnabled 
-                ? 'Manual Override Active: Overlapping bookings permitted.' 
-                : `Clash detected. Suggested: ${formatTime(availability.earliest_safe_start.toISOString())}`}
-            </div>
-          )}
 
           <div className="space-y-4">
             <select value={clientId} onChange={(e) => setClientId(e.target.value)} required className="w-full p-4 bg-neutral-50 border border-neutral-200 rounded-2xl outline-none focus:ring-2 focus:ring-rose-400 font-bold">
@@ -240,11 +228,6 @@ export function BookingForm({ selectedSlot, onClose, onSuccess }: BookingFormPro
               />
             </div>
 
-            <label className="flex items-center gap-3 p-3 bg-neutral-50 rounded-2xl border border-neutral-200 cursor-pointer">
-              <input type="checkbox" checked={overrideEnabled} onChange={(e) => setOverrideEnabled(e.target.checked)} className="w-5 h-5 rounded border-neutral-300 text-rose-400 focus:ring-rose-400" />
-              <span className="text-xs font-black uppercase text-neutral-700">Manual Override</span>
-            </label>
-
             <div className="space-y-1">
               <label className="text-[10px] font-black text-neutral-400 uppercase tracking-widest px-1">
                 Visit Notes
@@ -263,9 +246,33 @@ export function BookingForm({ selectedSlot, onClose, onSuccess }: BookingFormPro
             selectedDate={startAsDate} 
             treatment={virtualTreatment} 
             slots={slots} 
-            onSelectSlot={(isoString) => setStartTime(isoString)} 
+            onSelectSlot={(isoString) => {
+              setStartTime(isoString);
+              setOverrideEnabled(false); // agreed for one time only
+            }} 
             selectedSlot={startTime}
           />
+
+          {(clashingBooking || isPastDate) && (
+            <div className="space-y-3 rounded-2xl border-2 border-amber-400 bg-amber-50 p-4">
+              <p role="alert" className="text-base font-bold text-neutral-900">
+                {clashingBooking
+                  ? `${format(startAsDate, 'h:mm a')} runs into ${
+                      clashingBooking.is_personal ? 'your personal time' : `${clashingBooking.client_name ?? 'another client'}’s booking`
+                    } at ${formatTime(clashingBooking.start_time as Date)}. Pick another time, or:`
+                  : 'This date has already passed.'}
+              </p>
+              <label className="flex min-h-[2.75rem] cursor-pointer items-center gap-3 text-base font-bold text-neutral-900">
+                <input
+                  type="checkbox"
+                  checked={overrideEnabled}
+                  onChange={(e) => setOverrideEnabled(e.target.checked)}
+                  className="h-6 w-6 rounded border-neutral-400"
+                />
+                {clashingBooking ? 'Double book anyway' : 'Book it anyway'}
+              </label>
+            </div>
+          )}
 
           {error && <p className="text-red-500 text-xs font-bold">{error}</p>}
 
@@ -275,10 +282,10 @@ export function BookingForm({ selectedSlot, onClose, onSuccess }: BookingFormPro
             </button>
             <button 
               type="submit" 
-              disabled={isPastDate && !overrideEnabled} 
-              className="flex-[2] py-4 bg-rose-400 text-white rounded-2xl font-black uppercase tracking-tighter shadow-lg hover:bg-rose-500 disabled:bg-neutral-200 transition-all"
+              disabled={(isPastDate || clashingBooking !== null) && !overrideEnabled} 
+              className="flex-[2] py-4 bg-rose-400 text-white rounded-2xl font-black uppercase tracking-tighter shadow-lg hover:bg-rose-500 disabled:bg-neutral-200 disabled:text-neutral-600 transition-all"
             >
-              {isPastDate && !overrideEnabled ? 'Past Date' : 'Confirm Booking'}
+              {overrideEnabled ? (clashingBooking ? 'Double book' : 'Confirm Booking') : clashingBooking ? 'Time taken' : isPastDate ? 'Past Date' : 'Confirm Booking'}
             </button>
           </div>
         </form>

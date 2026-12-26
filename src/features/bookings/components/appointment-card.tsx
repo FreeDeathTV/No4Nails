@@ -98,14 +98,13 @@ export function AppointmentCard({ appointment, isShown = false }: { appointment:
         data-booking-id={appointment.id}
         className={cn(
           isShown && 'booking-shown',
-          "absolute inset-x-1.5 p-3 rounded-2xl transition-all cursor-pointer select-none",
+          "absolute inset-x-1 inset-y-0.5 overflow-hidden p-2.5 rounded-2xl transition-all cursor-pointer select-none",
           "border-2 hover:scale-[1.03] active:scale-95 z-30",
           // The WOW Palette: Using the Navigation Power Rose
           isPersonal 
             ? "bg-neutral-800 border-neutral-900 shadow-xl" 
-            : "bg-[#f43f5e] border-[#e11d48] shadow-[0_15px_30px_rgba(244,63,94,0.4)]"
+            : "bg-[#f43f5e] border-[#e11d48]"
         )}
-        style={{ top: '4px' }}
         onClick={(e) => {
           // THE CRITICAL FIX: Stops the click from opening a New Booking form
           e.stopPropagation(); 

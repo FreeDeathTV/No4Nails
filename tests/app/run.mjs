@@ -366,6 +366,85 @@ await step('View in calendar opens the right week with the booking on screen (iP
   }
   await fresh.close();
 });
+await step('iPhone: a taken time is refused unless she chooses to double book, and details can be sent', async () => {
+  const fresh = await playwright[engine].launch(engine === 'chromium' ? { channel: 'chrome', args: ['--no-sandbox'] } : {});
+  const { defaultBrowserType, ...iphone } = playwright.devices['iPhone SE'];
+  const device = await fresh.newContext({ ...iphone, timezoneId: 'Europe/London', locale: 'en-GB', acceptDownloads: true });
+  const phone = await device.newPage();
+  phone.setDefaultTimeout(8000);
+  phone.on('pageerror', (e) => problems.push(e.message));
+  const tap = (name) => phone.getByRole('button', { name, exact: true }).click();
+  const form = phone.locator('form');
+
+  await phone.goto(`${BASE}/clients/`);
+  await tap('New Client');
+  await phone.getByPlaceholder('Jane Smith').fill("Sue O'Brien");
+  await phone.getByPlaceholder('JS').fill('SO');
+  await phone.locator('form input[type=tel], form input').nth(2).fill('07700 900123');
+  await tap('Register Client');
+  await phone.getByText("Sue O'Brien").first().waitFor();
+  await phone.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Calendar' }).click();
+  await tap('Next week');
+
+  // A 90 minute booking at 11:30, so 11:30 to 1:15 with the gap after it. The note has an apostrophe.
+  await tap('Book 11:30 AM');
+  await form.locator('select').first().selectOption({ label: "Sue O'Brien" });
+  await form.locator('input[type=checkbox]').nth(1).check();
+  await form.locator('textarea').fill("Doesn't want acetone");
+  await phone.getByRole('button', { name: 'Confirm Booking' }).dblclick();
+  await form.waitFor({ state: 'detached' });
+  const blocks = phone.getByRole('button', { name: /O'Brien/ });
+  await blocks.first().waitFor();
+  assert.equal(await blocks.count(), 1, 'a double tap must book once');
+
+  // 11:00 would run into it.
+  await tap('Book 11:00 AM');
+  await form.locator('select').first().selectOption({ label: "Sue O'Brien" });
+  await form.locator('input[type=checkbox]').nth(1).check();
+  await phone.getByText(/11:00 AM runs into Sue O'Brien’s booking at 11:30 AM/).waitFor();
+  assert.ok(await phone.getByRole('button', { name: 'Time taken' }).isDisabled());
+  await phone.getByText('Double book anyway').scrollIntoViewIfNeeded();
+  await shot(phone, 'clash');
+  await phone.getByLabel('Double book anyway').check();
+  await tap('Double book');
+  await form.waitFor({ state: 'detached' });
+  await phone.waitForTimeout(500);
+  assert.equal(await blocks.count(), 2);
+
+  await blocks.first().click();
+  await tap('Send to client');
+  const dialog = phone.getByRole('dialog', { name: 'Send to client' });
+  await shot(phone, 'send');
+  const message = await dialog.getByLabel('Message').inputValue();
+  assert.match(message, /Hi Sue/);
+  assert.match(message, /£35\.00/);
+  assert.doesNotMatch(message, /acetone/);
+  const whatsapp = new URL(await dialog.getByRole('link', { name: 'WhatsApp' }).getAttribute('href'));
+  assert.equal(whatsapp.pathname, '/447700900123');
+  assert.equal(whatsapp.searchParams.get('text'), message);
+  assert.match(await dialog.getByRole('link', { name: 'Text message' }).getAttribute('href'), /^sms:\+447700900123\?&body=Hi%20Sue/);
+  await phone.evaluate(() => (navigator.canShare = () => false)); // no share sheet here, so it downloads
+  const [file] = await Promise.all([phone.waitForEvent('download'), dialog.getByRole('button', { name: 'Calendar file' }).click()]);
+  const ics = join(work, 'client.ics');
+  await file.saveAs(ics);
+  assert.match(readFileSync(ics, 'utf8'), /DTSTART:\d{8}T110000Z|DTSTART:\d{8}T100000Z|DTSTART:\d{8}T113000Z/);
+  await phone.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  assert.ok(await phone.getByRole('button', { name: 'Send to client' }).isVisible(), 'the booking should still be open');
+
+  // On an iPad-sized screen both bookings are drawn, side by side, neither hiding the other.
+  await phone.locator('.sheet button').first().click();
+  await phone.setViewportSize({ width: 1024, height: 768 });
+  const cards = phone.locator('[data-booking-id]');
+  await cards.nth(1).waitFor();
+  await cards.first().scrollIntoViewIfNeeded();
+  await phone.waitForTimeout(300);
+  await shot(phone, 'double-ipad');
+  assert.equal(await cards.count(), 2);
+  const [one, two] = [await cards.nth(0).boundingBox(), await cards.nth(1).boundingBox()];
+  assert.ok(one.x + one.width <= two.x || two.x + two.width <= one.x, 'bookings must not cover each other');
+  await fresh.close();
+});
 await step('Nothing was sent to any other website', () => assert.deepEqual([...strangers], []));
 await step('No errors in the browser', () => assert.deepEqual([...new Set(problems)], []));
 

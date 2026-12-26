@@ -11,7 +11,8 @@ import { useAppStore } from '@/stores/app-store';
 import { useCalendarStore } from '@/stores/calendar-store';
 import { ClientCard } from '@/features/clients/components/client-card';
 import { Portal } from '@/components/ui/portal';
-import { X, Clock, Calendar, CheckCircle, Trash2, Plus } from 'lucide-react';
+import { SendToClient } from '@/features/bookings/components/send-to-client';
+import { Send, X, Clock, Calendar, CheckCircle, Trash2, Plus } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { format } from 'date-fns';
 import type { AppointmentTreatment } from '@/lib/types/appointment-types';
@@ -40,6 +41,7 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
   const [error, setError] = useState<string | null>(null);
   const [viewStep, setViewStep] = useState<'workspace' | 'checkout' | 'receipt'>('workspace');
   const [discountAmount, setDiscountAmount] = useState(0);
+  const [isSending, setIsSending] = useState(false);
   const [confirming, setConfirming] = useState<'cancel' | 'complete' | { treatment: AppointmentTreatment } | null>(null);
   
   const { 
@@ -287,6 +289,17 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
             </button>
           )}
 
+          {!appointment.is_personal && fullClient && appointment.start_time && (
+            <button
+              type="button"
+              onClick={() => setIsSending(true)}
+              className="flex min-h-[3rem] w-full items-center justify-center gap-2 rounded-2xl border-2 border-neutral-300 px-4 text-base font-bold text-neutral-900 active:bg-neutral-100"
+            >
+              <Send size={18} />
+              Send to client
+            </button>
+          )}
+
           {/* Treatments List */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -526,6 +539,20 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
           )}
         </div>
       </div>
+        {isSending && fullClient && (
+          <SendToClient
+            booking={{
+              id: appointment.id,
+              clientName: fullClient.name,
+              start: new Date(appointment.start_time as Date),
+              minutes: duration,
+              treatments: appointment.treatments?.map((t) => t.name) ?? [],
+              pricePence: subtotal,
+            }}
+            phone={fullClient.phone}
+            onClose={() => setIsSending(false)}
+          />
+        )}
         {confirming === 'cancel' && (
           <ConfirmDialog
             title={appointment.is_personal ? 'Remove this event?' : 'Cancel this booking?'}

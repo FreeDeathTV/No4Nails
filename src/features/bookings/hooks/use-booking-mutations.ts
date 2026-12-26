@@ -1,6 +1,6 @@
 'use client';
 
-import { addMinutes, parseISO, startOfDay, endOfDay } from 'date-fns';
+import { addDays, addMinutes, parseISO } from 'date-fns';
 import { getLocalDb } from '@/db';
 import { useCalendarStore } from '@/stores/calendar-store';
 import { logger } from '@/lib/logger'; 
@@ -21,6 +21,27 @@ export interface CreateAppointmentInput {
   is_all_day?: boolean;
   personal_title?: string | null;
   colour_id?: string | null; // New field
+  /** The tech has chosen to double book. Clients can otherwise never overlap. */
+  allow_clash?: boolean;
+}
+
+const escapeSql = (text: string) => text.replace(/'/g, "''");
+
+/** Asks the database, not the screen, so a stale calendar can't let a double booking through. */
+async function isTimeTaken(start: Date, serviceMinutes: number, bufferMinutes: number, ignoreId?: string) {
+  const { rows } = await getLocalDb().query(
+    `SELECT a.id, a.start_time, a.buffer_duration_minutes, a.is_personal, a.is_all_day,
+            COALESCE(SUM(t.duration_minutes), 0)::int AS duration_minutes
+     FROM appointments a
+     LEFT JOIN appointment_treatments t ON t.appointment_id = a.id
+     WHERE a.booking_status NOT IN ('cancelled', 'rejected') AND a.start_time BETWEEN $1 AND $2
+     GROUP BY a.id`,
+    [addDays(start, -1).toISOString(), addDays(start, 1).toISOString()]
+  );
+  const others = rows
+    .filter((row) => row.id !== ignoreId)
+    .map((row) => ({ ...row, treatments: [{ duration_minutes: row.duration_minutes }] }));
+  return isSlotClashing(start, serviceMinutes, bufferMinutes, others);
 }
 
 /**
@@ -62,21 +83,25 @@ export function useBookingMutations() {
         ? 0
         : data.buffer_duration_minutes;
 
-    const end = start ? addMinutes(start, totalDuration + effectiveBuffer) : null;
+    
     const appointmentId = crypto.randomUUID();
 
     try {
+      if (start && !data.is_personal && !data.allow_clash && (await isTimeTaken(start, totalDuration, effectiveBuffer))) {
+        throw new Error('That time is already taken. Pick a free time, or tick “Double book anyway”.');
+      }
+
       // Create Appointment
       const appointmentSql = `
         INSERT INTO appointments (id, client_id, start_time, buffer_duration_minutes, booking_status, is_personal, is_all_day, personal_title, notes, created_at, updated_at)
-        VALUES ('${appointmentId}', ${data.client_id ? `'${data.client_id}'` : 'NULL'}, ${start ? `'${start.toISOString()}'` : 'NULL'}, ${effectiveBuffer}, '${data.status}', ${data.is_personal ?? false}, ${data.is_all_day ?? false}, ${data.personal_title ? `'${data.personal_title}'` : 'NULL'}, ${data.notes ? `'${data.notes}'` : 'NULL'}, '${new Date().toISOString()}', '${new Date().toISOString()}')
+        VALUES ('${appointmentId}', ${data.client_id ? `'${data.client_id}'` : 'NULL'}, ${start ? `'${start.toISOString()}'` : 'NULL'}, ${effectiveBuffer}, '${data.status}', ${data.is_personal ?? false}, ${data.is_all_day ?? false}, ${data.personal_title ? `'${escapeSql(data.personal_title)}'` : 'NULL'}, ${data.notes ? `'${escapeSql(data.notes)}'` : 'NULL'}, '${new Date().toISOString()}', '${new Date().toISOString()}')
       `;
       await db.exec(appointmentSql);
 
       // Create Appointment Treatments
       if (selectedTreatments.length > 0) {
         const treatmentValues = selectedTreatments.map(t => 
-          `('${appointmentId}', '${t.id}', '${t.name}', '${t.price_default}', ${t.service_duration_minutes}, 'scheduled')`
+          `('${appointmentId}', '${t.id}', '${escapeSql(t.name)}', '${t.price_default}', ${t.service_duration_minutes}, 'scheduled')`
         ).join(', ');
         
         const treatmentSql = `
@@ -88,7 +113,7 @@ export function useBookingMutations() {
         // Create a virtual treatment for personal events to store duration
         const personalTreatmentSql = `
           INSERT INTO appointment_treatments (appointment_id, treatment_id, name, price, duration_minutes, status)
-          VALUES ('${appointmentId}', NULL, ${data.personal_title ? `'${data.personal_title}'` : "'Personal Block'"}, '0', ${totalDuration}, 'scheduled')
+          VALUES ('${appointmentId}', NULL, ${data.personal_title ? `'${escapeSql(data.personal_title)}'` : "'Personal Block'"}, '0', ${totalDuration}, 'scheduled')
         `;
         await db.exec(personalTreatmentSql);
       }
@@ -146,50 +171,14 @@ export function useBookingMutations() {
               ? parseISO(appointment.start_time)
               : appointment.start_time;
 
-          // Fetch candidates for clash detection (Same day)
-          const dayStart = startOfDay(appointmentStart);
-          const dayEnd = endOfDay(appointmentStart);
-          
-          const candidatesResult = await db.query(`
-            SELECT * FROM appointments 
-            WHERE id != '${appointmentId}' 
-            AND booking_status NOT IN ('cancelled', 'rejected')
-            AND start_time >= '${dayStart.toISOString()}' 
-            AND start_time <= '${dayEnd.toISOString()}'
-          `);
-          const candidates = candidatesResult.rows;
-
-          // Fetch treatments for candidates to calculate their durations
-          const candidateIds = candidates.map((c: any) => c.id);
-          let candidateTreatments: any[] = [];
-          if (candidateIds.length > 0) {
-              const treatmentsResult = await db.query(`
-                SELECT * FROM appointment_treatments 
-                WHERE appointment_id = ANY('{${candidateIds.map((id: string) => `"${id}"`).join(',')}}')
-              `);
-              candidateTreatments = treatmentsResult.rows;
-          }
-          
-          const candidatesWithDetails = candidates.map((c: any) => ({
-              ...c,
-              treatments: candidateTreatments.filter((t: any) => t.appointment_id === c.id)
-          }));
-
-          const isClashing = isSlotClashing(
-              appointmentStart,
-              newDuration,
-              appointment.buffer_duration_minutes,
-              candidatesWithDetails as any
-          );
-
-          if (isClashing) {
-              throw new Error('Cannot add treatment: Time slot conflict with another booking');
+          if (await isTimeTaken(appointmentStart, newDuration, appointment.buffer_duration_minutes, appointmentId)) {
+              throw new Error('That would run into the next booking, so it was not added.');
           }
 
           // Insert into appointment_treatments
           await db.exec(`
             INSERT INTO appointment_treatments (appointment_id, treatment_id, name, price, duration_minutes, status)
-            VALUES ('${appointmentId}', '${treatmentId}', '${treatment.name}', '${treatment.price_default}', ${treatment.service_duration_minutes}, 'scheduled')
+            VALUES ('${appointmentId}', '${treatmentId}', '${escapeSql(treatment.name)}', '${treatment.price_default}', ${treatment.service_duration_minutes}, 'scheduled')
           `);
 
           // Recalculate totals
@@ -267,7 +256,7 @@ export function useBookingMutations() {
     try {
       await db.exec(`
         INSERT INTO appointment_notes (appointment_id, tag, note, created_at)
-        VALUES ('${appointmentId}', '${tag}', '${note}', '${new Date().toISOString()}')
+        VALUES ('${appointmentId}', '${tag}', '${escapeSql(note)}', '${new Date().toISOString()}')
       `);
     } catch (error) {
       logger.error('[TNR-ERROR] Add appointment note failed', { error });
@@ -281,7 +270,7 @@ export function useBookingMutations() {
     try {
       await db.exec(`
         INSERT INTO client_notes (client_id, appointment_id, tag, note, created_at, updated_at)
-        VALUES ('${clientId}', ${appointmentId ? `'${appointmentId}'` : 'NULL'}, '${tag}', '${note}', '${new Date().toISOString()}', '${new Date().toISOString()}')
+        VALUES ('${clientId}', ${appointmentId ? `'${appointmentId}'` : 'NULL'}, '${tag}', '${escapeSql(note)}', '${new Date().toISOString()}', '${new Date().toISOString()}')
       `);
     } catch (error) {
       logger.error('[TNR-ERROR] Add client note failed', { error });
@@ -311,7 +300,7 @@ export function useBookingMutations() {
     const db = getLocalDb();
 
     try {
-      const setClause = tag ? `note = '${note}', tag = '${tag}', updated_at = '${new Date().toISOString()}'` : `note = '${note}', updated_at = '${new Date().toISOString()}'`;
+      const setClause = tag ? `note = '${escapeSql(note)}', tag = '${tag}', updated_at = '${new Date().toISOString()}'` : `note = '${escapeSql(note)}', updated_at = '${new Date().toISOString()}'`;
       await db.exec(`UPDATE client_notes SET ${setClause} WHERE id = '${noteId}'`);
     } catch (error) {
       logger.error('[TNR-ERROR] Update client note failed', { error });
@@ -323,7 +312,7 @@ export function useBookingMutations() {
     const db = getLocalDb();
 
     try {
-      const setClause = tag ? `note = '${note}', tag = '${tag}'` : `note = '${note}'`;
+      const setClause = tag ? `note = '${escapeSql(note)}', tag = '${tag}'` : `note = '${escapeSql(note)}'`;
       await db.exec(`UPDATE appointment_notes SET ${setClause} WHERE id = '${noteId}'`);
     } catch (error) {
       logger.error('[TNR-ERROR] Update appointment note failed', { error });
