@@ -1,16 +1,12 @@
 Data‑Model.md — Canonical Schema (Aligned v2.5)
-PGlite (Local Source of Truth) + Supabase (Cloud Mirror)  
+PGlite on the device (ADR 026)  
 All timestamps stored as timestamptz (ISO 24h).
 All UI rendered via date-format-utils.ts.
 
 1. Database Schema Alignment (PGlite / Drizzle)
 This schema is the single source of truth for:
 
-Local PGlite (IndexedDB-backed)
-
-Supabase cloud mirror
-
-Supabase must mirror this schema exactly (ADR 015 + ADR 016).
+PGlite in the device's IndexedDB (ADR 026). There is no cloud copy.
 
 Table: clients
 Field	Type	Notes
@@ -108,13 +104,6 @@ Field	Type
 id	uuid
 version	int
 applied_at	timestamptz
-Table: sync_state
-Field	Type
-id	uuid
-local_timestamp	bigint
-cloud_timestamp	bigint
-Used by the sync engine (ADR 015).
-
 2. Smart Buffer Logic (ADR 012 + ADR 016)
 Rules
 
@@ -164,9 +153,5 @@ Personal Mode:
 When is_personal = true, show “PA” in Professional Mode
 
 Show personal_title only in Personal Mode
-
-Supabase must mirror this schema exactly (ADR 015)
-
-Sync must use atomic dynamic import (ADR 015)
 
 No schema drift allowed

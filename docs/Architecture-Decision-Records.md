@@ -424,3 +424,11 @@ Supabase
 ADRs
 
 Unapproved schema changes = reject.
+
+ADR 026 — On-Device Diary, No Cloud Database
+Status: Accepted
+Date: 2026-12-26
+
+Supersedes ADR-05 (Supabase client, in docs/ADRs), ADR 015 (Supabase sync) and ADR 024 (change-log sync). Rejects ADR 025 (Supabase as primary database).
+
+See docs/ADRs/ADR-026-on-device-diary.md.

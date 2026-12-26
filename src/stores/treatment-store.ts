@@ -2,11 +2,7 @@
 
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
-import { getDb } from '@/db';
-import { treatments, colours, appointmentTreatments } from '@/db/schema';
-import { eq } from 'drizzle-orm';
-import { triggerPostWriteSync } from '@/features/settings/utils/auto-sync';
-import { recordMutation, generateChecksum } from '@/features/settings/utils/sync-helpers';
+import { getLocalDb } from '@/db';
 import type { Treatment, NewTreatment } from '@/lib/types/treatment-types';
 import type { Colour, NewColour } from '@/lib/types/colour-types';
 import { findTreatmentConflicts } from '@/features/treatments/utils/similarity-engine';
@@ -55,15 +51,13 @@ export const useTreatmentStore = create<TreatmentState>()(
     fetchTreatments: async () => {
       set((state) => { state.isLoading = true; });
       try {
-        // Use bridge for database operations
-        const bridge = (window as any).dbBridge;
-        if (!bridge) return;
+        const db = getLocalDb();
 
         // Result returns what is in the DB: snake_case
         // Note: Per ADR-08, code column may not exist during migration failure
         // We select explicitly to handle missing column gracefully
         try {
-          const result = await bridge.query(`
+          const result = await db.query(`
             SELECT 
               id,
               name,
@@ -91,7 +85,7 @@ export const useTreatmentStore = create<TreatmentState>()(
               selectError.message?.doesNotExist) {
             console.warn('[TNR-WARN] treatments.code column not found. Migration may not have completed. Falling back to basic select.');
             
-            const basicResult = await bridge.query(`
+            const basicResult = await db.query(`
               SELECT 
                 id,
                 name,
@@ -127,12 +121,10 @@ export const useTreatmentStore = create<TreatmentState>()(
     },
 
     fetchColours: async () => {
-      // Use bridge for database operations
-      const bridge = (window as any).dbBridge;
-      if (!bridge) return;
+      const db = getLocalDb();
 
       try {
-        const result = await bridge.query('SELECT * FROM colours ORDER BY name');
+        const result = await db.query('SELECT * FROM colours ORDER BY name');
         set((state) => {
           state.colours = result.rows as unknown as Colour[];
         });
@@ -142,9 +134,7 @@ export const useTreatmentStore = create<TreatmentState>()(
     },
 
     addTreatment: async (data: NewTreatment) => {
-      // Use bridge for database operations
-      const bridge = (window as any).dbBridge;
-      if (!bridge) throw new Error('Database bridge not available');
+      const db = getLocalDb();
 
       try {
         // Check if we are updating (id exists) or inserting
@@ -155,7 +145,7 @@ export const useTreatmentStore = create<TreatmentState>()(
             .map(([key, value]) => `${key} = ${typeof value === 'string' ? `'${value}'` : value}`)
             .join(', ');
           
-          await bridge.exec(`UPDATE treatments SET ${setClause} WHERE id = '${data.id}'`);
+          await db.exec(`UPDATE treatments SET ${setClause} WHERE id = '${data.id}'`);
         } else {
           // Convert dates to ISO strings for SQL
           const dataWithDates = {
@@ -176,9 +166,8 @@ export const useTreatmentStore = create<TreatmentState>()(
             })
             .join(', ');
 
-          await bridge.exec(`INSERT INTO treatments (${columns}) VALUES (${values})`);
+          await db.exec(`INSERT INTO treatments (${columns}) VALUES (${values})`);
         }
-        triggerPostWriteSync();
         await get().fetchTreatments();
       } catch (error) {
         console.error('Treatment Domain Store Add/Update Error:', error);
@@ -198,13 +187,10 @@ export const useTreatmentStore = create<TreatmentState>()(
     },
 
     toggleTreatmentActive: async (id: string, status: boolean) => {
-      // Use bridge for database operations
-      const bridge = (window as any).dbBridge;
-      if (!bridge) return;
+      const db = getLocalDb();
 
       try {
-        await bridge.exec(`UPDATE treatments SET is_active = ${status ? 'true' : 'false'} WHERE id = '${id}'`);
-        triggerPostWriteSync();
+        await db.exec(`UPDATE treatments SET is_active = ${status ? 'true' : 'false'} WHERE id = '${id}'`);
         await get().fetchTreatments();
       } catch (error) {
         console.error('Treatment Domain Store Update Error:', error);
@@ -212,30 +198,19 @@ export const useTreatmentStore = create<TreatmentState>()(
     },
 
     clearTreatments: async () => {
-      // Use bridge for database operations
-      const bridge = (window as any).dbBridge;
-      if (!bridge) return;
+      const db = getLocalDb();
 
       try {
         // Get all records before deletion for mutation tracking
-        const treatmentsResult = await bridge.query('SELECT * FROM treatments');
+        const treatmentsResult = await db.query('SELECT * FROM treatments');
 
         // Record mutations for all deletions
         for (const treatment of treatmentsResult.rows) {
-          await recordMutation({
-            operation: 'delete',
-            table: 'treatments',
-            recordId: treatment.id,
-            oldValues: treatment,
-            newValues: null,
-            checksum: await generateChecksum(null),
-          });
         }
 
         // Perform deletions
-        await bridge.exec('UPDATE appointment_treatments SET treatment_id = NULL');
-        await bridge.exec('DELETE FROM treatments');
-        triggerPostWriteSync();
+        await db.exec('UPDATE appointment_treatments SET treatment_id = NULL');
+        await db.exec('DELETE FROM treatments');
         set((state) => {
           state.treatments = [];
         });
@@ -246,9 +221,7 @@ export const useTreatmentStore = create<TreatmentState>()(
     },
 
     addColour: async (data: NewColour) => {
-      // Use bridge for database operations
-      const bridge = (window as any).dbBridge;
-      if (!bridge) throw new Error('Database bridge not available');
+      const db = getLocalDb();
 
       try {
         if (data.id) {
@@ -258,7 +231,7 @@ export const useTreatmentStore = create<TreatmentState>()(
             .map(([key, value]) => `${key} = ${typeof value === 'string' ? `'${value}'` : value}`)
             .join(', ');
           
-          await bridge.exec(`UPDATE colours SET ${setClause} WHERE id = '${data.id}'`);
+          await db.exec(`UPDATE colours SET ${setClause} WHERE id = '${data.id}'`);
         } else {
           // Convert dates to ISO strings for SQL
           const dataWithDates = {
@@ -279,9 +252,8 @@ export const useTreatmentStore = create<TreatmentState>()(
             })
             .join(', ');
 
-          await bridge.exec(`INSERT INTO colours (${columns}) VALUES (${values})`);
+          await db.exec(`INSERT INTO colours (${columns}) VALUES (${values})`);
         }
-        triggerPostWriteSync();
         await get().fetchColours();
       } catch (error) {
         console.error('Colour Store Add/Update Error:', error);
@@ -290,13 +262,10 @@ export const useTreatmentStore = create<TreatmentState>()(
     },
 
     deleteColour: async (id: string) => {
-      // Use bridge for database operations
-      const bridge = (window as any).dbBridge;
-      if (!bridge) return;
+      const db = getLocalDb();
 
       try {
-        await bridge.exec(`DELETE FROM colours WHERE id = '${id}'`);
-        triggerPostWriteSync();
+        await db.exec(`DELETE FROM colours WHERE id = '${id}'`);
         await get().fetchColours();
       } catch (error) {
         console.error('Colour Store Delete Error:', error);

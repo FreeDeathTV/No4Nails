@@ -1,10 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { desc, eq, inArray } from 'drizzle-orm';
 import { addMinutes } from 'date-fns';
-import { getDb } from '@/db';
-import { appointmentColours, appointmentNotes, appointments, colours, treatments, appointmentTreatments } from '@/db/schema';
+import { getLocalDb } from '@/db';
 import { logger } from '@/lib/logger';
 
 export interface ClientVisitColour {
@@ -64,21 +62,15 @@ export function useClientHistory(clientId?: string | null): ClientHistoryState {
     const load = async () => {
       setIsLoading(true);
       
-      // Use bridge for database operations
-      const bridge = (window as any).dbBridge;
-      if (!bridge) {
-        console.error('Database bridge not available');
-        setIsLoading(false);
-        return;
-      }
+      const db = getLocalDb();
 
       try {
         // Fetch appointments with treatments and colours
-        const appointmentsResult = await bridge.query(`
+        const appointmentsResult = await db.query(`
           SELECT 
             a.id as appointment_id,
             a.start_time,
-            a.status,
+            a.booking_status AS status,
             a.buffer_duration_minutes,
             t.id as treatment_id,
             t.name as treatment_name,
@@ -151,7 +143,7 @@ export function useClientHistory(clientId?: string | null): ClientHistoryState {
         const appointmentIds = Array.from(byId.keys());
         if (appointmentIds.length > 0) {
           // Fetch Notes
-          const notesResult = await bridge.query(`
+          const notesResult = await db.query(`
             SELECT 
               id,
               appointment_id,
@@ -179,7 +171,7 @@ export function useClientHistory(clientId?: string | null): ClientHistoryState {
           });
 
           // Fetch Treatments
-          const treatmentsResult = await bridge.query(`
+          const treatmentsResult = await db.query(`
             SELECT 
               id,
               appointment_id,

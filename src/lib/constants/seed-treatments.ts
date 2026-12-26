@@ -1,4 +1,3 @@
-import { treatments } from '@/db/schema';
 import { NewTreatment } from '@/lib/types/treatment-types';
 
 /**
@@ -41,45 +40,24 @@ export const SEED_DATA: NewTreatment[] = [
   { name: 'Nail Art Tier 3 (Full Set)', shorthand: 'ART-T3', category: 'Nail Art', service_duration_minutes: 30, price_default: '1500', is_active: true, code: 'ART-T3' }
 ];
 
-export async function seedTreatments(db?: any) {
-  console.log('[TNR-DEBUG] seedTreatments: Starting treatment seeding...');
-  
-  // Use provided db if available, else fallback (breaks circular dependency)
-  const client = db ?? await (await import('@/db')).getDb();
-  
-  if (!client) {
-    console.warn('[TNR-WARN] seedTreatments: Database not available, skipping seed');
-    return;
-  }
+interface SeedTarget {
+  query: (sql: string) => Promise<{ rows: any[] }>;
+  exec: (sql: string) => Promise<unknown>;
+}
 
-  console.log('[TNR-DEBUG] seedTreatments: Database connection successful');
+/** Fills an empty service menu with the starter price list. Never overwrites existing treatments. */
+export async function seedTreatments(db: SeedTarget): Promise<void> {
+  const { rows } = await db.query('SELECT COUNT(*) AS count FROM treatments');
+  if (Number(rows[0].count) > 0) return;
 
-  try {
-    console.log('[TNR-DEBUG] seedTreatments: Checking if seeding needed...');
-    // Use raw SQL for better performance and to avoid potential circular issues
-    const countRes = await client.query('SELECT COUNT(*) FROM treatments');
-    const count = parseInt(countRes.rows[0].count);
-    console.log('[TNR-DEBUG] seedTreatments: Existing treatments count:', count);
-    
-    if (count > 0) {
-      console.log('✅ Treatments already present, seed skipped.');
-      return;
-    }
-
-    console.log('[TNR-DEBUG] seedTreatments: Executing inserts...');
-    // Use raw SQL for seeding to avoid potential circular dependency issues
-    const insertValues = SEED_DATA.map(t => 
+  const values = SEED_DATA.map(
+    (t) =>
       `('${t.name}', '${t.shorthand}', '${t.category}', ${t.service_duration_minutes}, '${t.price_default}', ${t.is_active ? 'true' : 'false'}, '${t.code}')`
-    ).join(', ');
-    
-    await client.exec(`
-      INSERT INTO treatments (name, shorthand, category, service_duration_minutes, price_default, is_active, code) 
-      VALUES ${insertValues}
-      ON CONFLICT (code) DO NOTHING;
-    `);
+  ).join(', ');
 
-    console.log('✅ Treatments seed applied (idempotent).');
-  } catch (error) {
-    console.error('❌ Seed Error:', error);
-  }
+  await db.exec(`
+    INSERT INTO treatments (name, shorthand, category, service_duration_minutes, price_default, is_active, code)
+    VALUES ${values}
+    ON CONFLICT (code) DO NOTHING;
+  `);
 }

@@ -1,26 +1,16 @@
 'use client';
 
-import { eq, inArray, and, ne, lt, gt, gte, lte } from 'drizzle-orm';
 import { addMinutes, parseISO, startOfDay, endOfDay } from 'date-fns';
-import { getDb } from '@/db';
-import {
-  appointmentNotes,
-  appointments,
-  clientNotes,
-  treatments,
-  appointmentTreatments,
-  appointmentColours
-} from '@/db/schema';
+import { getLocalDb } from '@/db';
 import { useCalendarStore } from '@/stores/calendar-store';
 import { logger } from '@/lib/logger'; 
-import { triggerPostWriteSync } from '@/features/settings/utils/auto-sync';
 import { isSlotClashing } from '@/lib/utils/clash-detection-utils';
 
 import type { BookingStatus, Appointment, AppointmentTreatment } from '@/lib/types/appointment-types';
 import type { AppointmentNote, ClientNote } from '@/lib/types/note-types';
 
 export interface CreateAppointmentInput {
-  client_id: string;
+  client_id: string | null;
   treatment_ids: string[];
   start_time: string | Date | null;
   custom_duration_minutes?: number; // For personal events
@@ -42,9 +32,7 @@ export function useBookingMutations() {
   const fetchAppointments = useCalendarStore((state) => state.fetchAppointments);
 
   const createAppointment = async (data: CreateAppointmentInput) => {
-    // Use bridge for database operations
-    const bridge = (window as any).dbBridge;
-    if (!bridge) throw new Error('Database bridge not available');
+    const db = getLocalDb();
 
     const hasStartTime = !!data.start_time;
     const start = hasStartTime
@@ -59,7 +47,7 @@ export function useBookingMutations() {
     let selectedTreatments: any[] = [];
 
     if (data.treatment_ids && data.treatment_ids.length > 0) {
-      const result = await bridge.query(`
+      const result = await db.query(`
         SELECT * FROM treatments WHERE id = ANY('{${data.treatment_ids.map(id => `"${id}"`).join(',')}}')
       `);
       selectedTreatments = result.rows;
@@ -80,10 +68,10 @@ export function useBookingMutations() {
     try {
       // Create Appointment
       const appointmentSql = `
-        INSERT INTO appointments (id, client_id, start_time, buffer_duration_minutes, status, is_personal, is_all_day, personal_title, notes, created_at, updated_at)
+        INSERT INTO appointments (id, client_id, start_time, buffer_duration_minutes, booking_status, is_personal, is_all_day, personal_title, notes, created_at, updated_at)
         VALUES ('${appointmentId}', ${data.client_id ? `'${data.client_id}'` : 'NULL'}, ${start ? `'${start.toISOString()}'` : 'NULL'}, ${effectiveBuffer}, '${data.status}', ${data.is_personal ?? false}, ${data.is_all_day ?? false}, ${data.personal_title ? `'${data.personal_title}'` : 'NULL'}, ${data.notes ? `'${data.notes}'` : 'NULL'}, '${new Date().toISOString()}', '${new Date().toISOString()}')
       `;
-      await bridge.exec(appointmentSql);
+      await db.exec(appointmentSql);
 
       // Create Appointment Treatments
       if (selectedTreatments.length > 0) {
@@ -95,14 +83,14 @@ export function useBookingMutations() {
           INSERT INTO appointment_treatments (appointment_id, treatment_id, name, price, duration_minutes, status)
           VALUES ${treatmentValues}
         `;
-        await bridge.exec(treatmentSql);
+        await db.exec(treatmentSql);
       } else if (data.is_personal) {
         // Create a virtual treatment for personal events to store duration
         const personalTreatmentSql = `
           INSERT INTO appointment_treatments (appointment_id, treatment_id, name, price, duration_minutes, status)
           VALUES ('${appointmentId}', NULL, ${data.personal_title ? `'${data.personal_title}'` : "'Personal Block'"}, '0', ${totalDuration}, 'scheduled')
         `;
-        await bridge.exec(personalTreatmentSql);
+        await db.exec(personalTreatmentSql);
       }
 
       // Handle Colour (New: Insert into appointmentColours)
@@ -111,10 +99,9 @@ export function useBookingMutations() {
           INSERT INTO appointment_colours (appointment_id, colour_id, used_as)
           VALUES ('${appointmentId}', '${data.colour_id}', 'main')
         `;
-        await bridge.exec(colourSql);
+        await db.exec(colourSql);
       }
       
-      triggerPostWriteSync();
       await fetchAppointments();
       logger.info(`[TNR-INFO] Appointment created and state hydrated`);
     } catch (error) {
@@ -124,13 +111,11 @@ export function useBookingMutations() {
   };
 
   const addTreatmentToAppointment = async (appointmentId: string, treatmentId: string) => {
-      // Use bridge for database operations
-      const bridge = (window as any).dbBridge;
-      if (!bridge) throw new Error('Database bridge not available');
+      const db = getLocalDb();
 
       try {
           // Get treatment details
-          const treatmentResult = await bridge.query(`
+          const treatmentResult = await db.query(`
             SELECT * FROM treatments WHERE id = '${treatmentId}'
           `);
           const treatment = treatmentResult.rows[0];
@@ -138,7 +123,7 @@ export function useBookingMutations() {
           if (!treatment) throw new Error('Treatment not found');
 
           // Get appointment details
-          const appointmentResult = await bridge.query(`
+          const appointmentResult = await db.query(`
             SELECT * FROM appointments WHERE id = '${appointmentId}'
           `);
           const appointment = appointmentResult.rows[0];
@@ -149,7 +134,7 @@ export function useBookingMutations() {
           }
 
           // Get existing treatments to calculate current duration
-          const existingTreatmentsResult = await bridge.query(`
+          const existingTreatmentsResult = await db.query(`
             SELECT * FROM appointment_treatments WHERE appointment_id = '${appointmentId}'
           `);
           const existingTreatments = existingTreatmentsResult.rows;
@@ -165,7 +150,7 @@ export function useBookingMutations() {
           const dayStart = startOfDay(appointmentStart);
           const dayEnd = endOfDay(appointmentStart);
           
-          const candidatesResult = await bridge.query(`
+          const candidatesResult = await db.query(`
             SELECT * FROM appointments 
             WHERE id != '${appointmentId}' 
             AND start_time >= '${dayStart.toISOString()}' 
@@ -177,7 +162,7 @@ export function useBookingMutations() {
           const candidateIds = candidates.map((c: any) => c.id);
           let candidateTreatments: any[] = [];
           if (candidateIds.length > 0) {
-              const treatmentsResult = await bridge.query(`
+              const treatmentsResult = await db.query(`
                 SELECT * FROM appointment_treatments 
                 WHERE appointment_id = ANY('{${candidateIds.map((id: string) => `"${id}"`).join(',')}}')
               `);
@@ -201,15 +186,14 @@ export function useBookingMutations() {
           }
 
           // Insert into appointment_treatments
-          await bridge.exec(`
+          await db.exec(`
             INSERT INTO appointment_treatments (appointment_id, treatment_id, name, price, duration_minutes, status)
             VALUES ('${appointmentId}', '${treatmentId}', '${treatment.name}', '${treatment.price_default}', ${treatment.service_duration_minutes}, 'scheduled')
           `);
 
           // Recalculate totals
-          await recalculateAppointmentTotals(bridge, appointmentId);
+          await recalculateAppointmentTotals(db, appointmentId);
 
-          triggerPostWriteSync();
           await fetchAppointments();
       } catch (error) {
           logger.error('[TNR-ERROR] Add treatment failed', { error });
@@ -218,17 +202,14 @@ export function useBookingMutations() {
   };
 
   const removeTreatmentFromAppointment = async (appointmentTreatmentId: string, appointmentId: string) => {
-      // Use bridge for database operations
-      const bridge = (window as any).dbBridge;
-      if (!bridge) throw new Error('Database bridge not available');
+      const db = getLocalDb();
 
       try {
-          await bridge.exec(`DELETE FROM appointment_treatments WHERE id = '${appointmentTreatmentId}'`);
+          await db.exec(`DELETE FROM appointment_treatments WHERE id = '${appointmentTreatmentId}'`);
           
           // Recalculate totals
-          await recalculateAppointmentTotals(bridge, appointmentId);
+          await recalculateAppointmentTotals(db, appointmentId);
 
-          triggerPostWriteSync();
           await fetchAppointments();
       } catch (error) {
           logger.error('[TNR-ERROR] Remove treatment failed', { error });
@@ -236,17 +217,15 @@ export function useBookingMutations() {
       }
   };
 
-  const recalculateAppointmentTotals = async (bridge: any, appointmentId: string) => {
+  const recalculateAppointmentTotals = async (db: any, appointmentId: string) => {
       // Schema v2.3: Totals are no longer stored in appointments table.
       // We just update the timestamp to trigger any necessary syncs.
-      await bridge.exec(`UPDATE appointments SET updated_at = '${new Date().toISOString()}' WHERE id = '${appointmentId}'`);
+      await db.exec(`UPDATE appointments SET updated_at = '${new Date().toISOString()}' WHERE id = '${appointmentId}'`);
   };
 
 
   const updateAppointment = async (id: string, data: Partial<Appointment>) => {
-    // Use bridge for database operations
-    const bridge = (window as any).dbBridge;
-    if (!bridge) throw new Error('Database bridge not available');
+    const db = getLocalDb();
 
     try {
       // Sanitize payload: Remove fields that no longer exist in DB
@@ -258,19 +237,21 @@ export function useBookingMutations() {
         colour_id,
         treatment_id,
         booking_status, // Legacy
+        status,
         ...validData 
       } = data as any;
 
-      const updatePayload: any = { ...validData, updated_at: new Date() };
+      const updatePayload: any = { ...validData, updated_at: new Date().toISOString() };
+      // The app calls this field "status"; the database column is "booking_status".
+      if (status) updatePayload.booking_status = status;
       
       // Build dynamic update query
       const setClause = Object.entries(updatePayload)
         .map(([key, value]) => `${key} = ${typeof value === 'string' ? `'${value}'` : value}`)
         .join(', ');
       
-      await bridge.exec(`UPDATE appointments SET ${setClause} WHERE id = '${id}'`);
+      await db.exec(`UPDATE appointments SET ${setClause} WHERE id = '${id}'`);
 
-      triggerPostWriteSync();
       await fetchAppointments();
       logger.info(`[TNR-INFO] Appointment ${id} updated`);
     } catch (error) {
@@ -280,13 +261,10 @@ export function useBookingMutations() {
   };
 
   const deleteAppointment = async (id: string) => {
-    // Use bridge for database operations
-    const bridge = (window as any).dbBridge;
-    if (!bridge) throw new Error('Database bridge not available');
+    const db = getLocalDb();
 
     try {
-      await bridge.exec(`DELETE FROM appointments WHERE id = '${id}'`);
-      triggerPostWriteSync();
+      await db.exec(`DELETE FROM appointments WHERE id = '${id}'`);
       await fetchAppointments();
       logger.info(`[TNR-INFO] Appointment ${id} deleted`);
     } catch (error) {
@@ -296,16 +274,13 @@ export function useBookingMutations() {
   };
 
   const addAppointmentNote = async (appointmentId: string, tag: string, note: string) => {
-    // Use bridge for database operations
-    const bridge = (window as any).dbBridge;
-    if (!bridge) throw new Error('Database bridge not available');
+    const db = getLocalDb();
 
     try {
-      await bridge.exec(`
+      await db.exec(`
         INSERT INTO appointment_notes (appointment_id, tag, note, created_at)
         VALUES ('${appointmentId}', '${tag}', '${note}', '${new Date().toISOString()}')
       `);
-      triggerPostWriteSync();
     } catch (error) {
       logger.error('[TNR-ERROR] Add appointment note failed', { error });
       throw error;
@@ -313,16 +288,13 @@ export function useBookingMutations() {
   };
 
   const addClientNote = async (clientId: string, appointmentId: string | null, tag: string, note: string) => {
-    // Use bridge for database operations
-    const bridge = (window as any).dbBridge;
-    if (!bridge) throw new Error('Database bridge not available');
+    const db = getLocalDb();
 
     try {
-      await bridge.exec(`
+      await db.exec(`
         INSERT INTO client_notes (client_id, appointment_id, tag, note, created_at, updated_at)
         VALUES ('${clientId}', ${appointmentId ? `'${appointmentId}'` : 'NULL'}, '${tag}', '${note}', '${new Date().toISOString()}', '${new Date().toISOString()}')
       `);
-      triggerPostWriteSync();
     } catch (error) {
       logger.error('[TNR-ERROR] Add client note failed', { error });
       throw error;
@@ -330,17 +302,14 @@ export function useBookingMutations() {
   };
 
   const acknowledgeMedicalNotes = async (appointmentId: string) => {
-    // Use bridge for database operations
-    const bridge = (window as any).dbBridge;
-    if (!bridge) throw new Error('Database bridge not available');
+    const db = getLocalDb();
 
     try {
-      await bridge.exec(`
+      await db.exec(`
         UPDATE appointments 
         SET medical_notes_acknowledged_at = '${new Date().toISOString()}', updated_at = '${new Date().toISOString()}'
         WHERE id = '${appointmentId}'
       `);
-      triggerPostWriteSync();
       await fetchAppointments();
     } catch (error) {
       logger.error('[TNR-ERROR] Medical notes acknowledgement failed', { error });
@@ -351,14 +320,11 @@ export function useBookingMutations() {
   // --- EDITING FEATURES (Client Notes & History) ---
 
   const updateClientNote = async (noteId: string, note: string, tag?: string) => {
-    // Use bridge for database operations
-    const bridge = (window as any).dbBridge;
-    if (!bridge) throw new Error('Database bridge not available');
+    const db = getLocalDb();
 
     try {
       const setClause = tag ? `note = '${note}', tag = '${tag}', updated_at = '${new Date().toISOString()}'` : `note = '${note}', updated_at = '${new Date().toISOString()}'`;
-      await bridge.exec(`UPDATE client_notes SET ${setClause} WHERE id = '${noteId}'`);
-      triggerPostWriteSync();
+      await db.exec(`UPDATE client_notes SET ${setClause} WHERE id = '${noteId}'`);
     } catch (error) {
       logger.error('[TNR-ERROR] Update client note failed', { error });
       throw error;
@@ -366,14 +332,11 @@ export function useBookingMutations() {
   };
 
   const updateAppointmentNote = async (noteId: string, note: string, tag?: string) => {
-    // Use bridge for database operations
-    const bridge = (window as any).dbBridge;
-    if (!bridge) throw new Error('Database bridge not available');
+    const db = getLocalDb();
 
     try {
       const setClause = tag ? `note = '${note}', tag = '${tag}'` : `note = '${note}'`;
-      await bridge.exec(`UPDATE appointment_notes SET ${setClause} WHERE id = '${noteId}'`);
-      triggerPostWriteSync();
+      await db.exec(`UPDATE appointment_notes SET ${setClause} WHERE id = '${noteId}'`);
     } catch (error) {
       logger.error('[TNR-ERROR] Update appointment note failed', { error });
       throw error;
@@ -381,20 +344,17 @@ export function useBookingMutations() {
   };
 
   const addColourToAppointment = async (appointmentId: string, colourId: string) => {
-    // Use bridge for database operations
-    const bridge = (window as any).dbBridge;
-    if (!bridge) throw new Error('Database bridge not available');
+    const db = getLocalDb();
 
     try {
-      await bridge.exec(`
+      await db.exec(`
         INSERT INTO appointment_colours (appointment_id, colour_id)
         VALUES ('${appointmentId}', '${colourId}')
       `);
 
       // Update appointment timestamp
-      await bridge.exec(`UPDATE appointments SET updated_at = '${new Date().toISOString()}' WHERE id = '${appointmentId}'`);
+      await db.exec(`UPDATE appointments SET updated_at = '${new Date().toISOString()}' WHERE id = '${appointmentId}'`);
 
-      triggerPostWriteSync();
       await fetchAppointments();
     } catch (error) {
       logger.error('[TNR-ERROR] Add colour to appointment failed', { error });
@@ -403,27 +363,24 @@ export function useBookingMutations() {
   };
 
   const updateAppointmentColours = async (appointmentId: string, colours: { id: string; used_as: string }[]) => {
-    // Use bridge for database operations
-    const bridge = (window as any).dbBridge;
-    if (!bridge) throw new Error('Database bridge not available');
+    const db = getLocalDb();
 
     try {
       // 1. Clear existing colours
-      await bridge.exec(`DELETE FROM appointment_colours WHERE appointment_id = '${appointmentId}'`);
+      await db.exec(`DELETE FROM appointment_colours WHERE appointment_id = '${appointmentId}'`);
 
       // 2. Insert new colours
       if (colours.length > 0) {
         const colourValues = colours.map(c => `('${appointmentId}', '${c.id}', '${c.used_as}')`).join(', ');
-        await bridge.exec(`
+        await db.exec(`
           INSERT INTO appointment_colours (appointment_id, colour_id, used_as)
           VALUES ${colourValues}
         `);
       }
 
       // 3. Update appointment timestamp
-      await bridge.exec(`UPDATE appointments SET updated_at = '${new Date().toISOString()}' WHERE id = '${appointmentId}'`);
+      await db.exec(`UPDATE appointments SET updated_at = '${new Date().toISOString()}' WHERE id = '${appointmentId}'`);
 
-      triggerPostWriteSync();
       await fetchAppointments(); // Refresh to update UI
     } catch (error) {
       logger.error('[TNR-ERROR] Update appointment colours failed', { error });
@@ -432,9 +389,7 @@ export function useBookingMutations() {
   };
 
   const updateAppointmentTreatment = async (id: string, data: Partial<AppointmentTreatment>) => {
-    // Use bridge for database operations
-    const bridge = (window as any).dbBridge;
-    if (!bridge) throw new Error('Database bridge not available');
+    const db = getLocalDb();
 
     try {
       // Sanitize payload for raw SQL
@@ -448,15 +403,14 @@ export function useBookingMutations() {
         .map(([key, value]) => `${key} = ${typeof value === 'string' ? `'${value}'` : value}`)
         .join(', ');
       
-      await bridge.exec(`UPDATE appointment_treatments SET ${setClause} WHERE id = '${id}'`);
+      await db.exec(`UPDATE appointment_treatments SET ${setClause} WHERE id = '${id}'`);
       
       // Fetch appointmentId to recalculate totals
-      const result = await bridge.query(`SELECT appointment_id FROM appointment_treatments WHERE id = '${id}' LIMIT 1`);
+      const result = await db.query(`SELECT appointment_id FROM appointment_treatments WHERE id = '${id}' LIMIT 1`);
       if (result.rows.length > 0) {
-        await recalculateAppointmentTotals(bridge, result.rows[0].appointment_id);
+        await recalculateAppointmentTotals(db, result.rows[0].appointment_id);
       }
       
-      triggerPostWriteSync();
       await fetchAppointments();
     } catch (error) {
       logger.error('[TNR-ERROR] Update appointment treatment failed', { error });
@@ -465,13 +419,10 @@ export function useBookingMutations() {
   };
 
   const deleteClientNote = async (noteId: string) => {
-    // Use bridge for database operations
-    const bridge = (window as any).dbBridge;
-    if (!bridge) throw new Error('Database bridge not available');
+    const db = getLocalDb();
 
     try {
-      await bridge.exec(`DELETE FROM client_notes WHERE id = '${noteId}'`);
-      triggerPostWriteSync();
+      await db.exec(`DELETE FROM client_notes WHERE id = '${noteId}'`);
     } catch (error) {
       logger.error('[TNR-ERROR] Delete client note failed', { error });
       throw error;
@@ -479,13 +430,10 @@ export function useBookingMutations() {
   };
 
   const deleteAppointmentNote = async (noteId: string) => {
-    // Use bridge for database operations
-    const bridge = (window as any).dbBridge;
-    if (!bridge) throw new Error('Database bridge not available');
+    const db = getLocalDb();
 
     try {
-      await bridge.exec(`DELETE FROM appointment_notes WHERE id = '${noteId}'`);
-      triggerPostWriteSync();
+      await db.exec(`DELETE FROM appointment_notes WHERE id = '${noteId}'`);
     } catch (error) {
       logger.error('[TNR-ERROR] Delete appointment note failed', { error });
       throw error;

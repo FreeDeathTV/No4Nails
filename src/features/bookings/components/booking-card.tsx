@@ -192,35 +192,64 @@ export function BookingCard({ appointment, onClose }: BookingCardProps) {
             <X size={20} />
           </button>
 
-          <div className="flex items-center gap-2 mb-3">
+          <div className="flex items-center gap-3 mb-2">
              <span className="px-3 py-1 bg-rose-500 text-white text-[9px] font-black uppercase tracking-widest rounded-full shadow-lg shadow-rose-200">
                {appointment.status}
              </span>
+             
+             {/* Client First Name - Quick Identification */}
+             {appointment.is_personal || !fullClient ? (
+               <h2 className="text-3xl font-black italic uppercase tracking-tighter text-neutral-900 leading-none">
+                 {appointment.is_personal ? 'Personal Block' : (appointment.client?.name || 'Client Record')}
+               </h2>
+             ) : (
+               <button
+                 type="button"
+                 onClick={() => setShowClientProfile(true)}
+                 className="text-left group"
+                 aria-label={`Open history for ${fullClient.name}`}
+               >
+                 <span className="block text-3xl font-black italic uppercase tracking-tighter text-neutral-900 leading-none group-hover:text-rose-500 transition-colors">
+                   {fullClient.name.split(' ')[0]} {/* First name only for quick ID */}
+                 </span>
+                 <span className="mt-1 inline-flex items-center text-[10px] font-black uppercase tracking-[0.3em] text-rose-400">
+                   View History
+                 </span>
+               </button>
+             )}
           </div>
-          
-          {appointment.is_personal || !fullClient ? (
-            <h2 className="text-3xl font-black italic uppercase tracking-tighter text-neutral-900 leading-none">
-              {appointment.is_personal ? 'Personal Block' : (appointment.client?.name || 'Client Record')}
-            </h2>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setShowClientProfile(true)}
-              className="text-left group"
-              aria-label={`Open history for ${fullClient.name}`}
-            >
-              <span className="block text-3xl font-black italic uppercase tracking-tighter text-neutral-900 leading-none group-hover:text-rose-500 transition-colors">
-                {fullClient.name}
-              </span>
-              <span className="mt-1 inline-flex items-center text-[10px] font-black uppercase tracking-[0.3em] text-rose-400">
-                View History
-              </span>
-            </button>
-          )}
-          <p className="text-[#E11D48] font-bold text-xs mt-2 uppercase tracking-tight flex items-center gap-1">
-            <Calendar size={14} />
-            {appointment.treatments?.length ? appointment.treatments.map(t => t.name).join(', ') : (appointment.personal_title || 'General Block')}
-          </p>
+
+          {/* Treatment Shorthands - Quick Service Reference */}
+          <div className="flex items-center gap-2 mb-3">
+            <Calendar size={14} className="text-[#E11D48] flex-shrink-0" />
+            <div className="flex items-center gap-2">
+              {appointment.treatments?.length ? (
+                appointment.treatments.map((t, index) => {
+                  // Find the treatment details from the store to get shorthand
+                  const treatmentDetails = allTreatments.find(tr => tr.id === t.treatment_id);
+                  const shorthand = treatmentDetails?.shorthand || t.name.substring(0, 3).toUpperCase();
+                  
+                  return (
+                    <span
+                      key={t.id}
+                      className="px-2 py-1 bg-[#FFF1F2] text-[#E11D48] text-xs font-black uppercase tracking-widest rounded-full border border-rose-100 shadow-sm"
+                    >
+                      {shorthand}
+                      {index < appointment.treatments.length - 1 && ' • '}
+                    </span>
+                  );
+                })
+              ) : appointment.personal_title ? (
+                <span className="px-2 py-1 bg-neutral-100 text-neutral-600 text-xs font-black uppercase tracking-widest rounded-full">
+                  {appointment.personal_title}
+                </span>
+              ) : (
+                <span className="px-2 py-1 bg-neutral-100 text-neutral-400 text-xs font-black uppercase tracking-widest rounded-full">
+                  No Services
+                </span>
+              )}
+            </div>
+          </div>
         </div>
 
         {/* Content Body */}

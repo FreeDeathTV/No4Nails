@@ -1,0 +1,97 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { AppSidebar } from '@/components/layout/app-sidebar';
+import { InstallNotice } from '@/components/layout/install-notice';
+import { UpdateNotice } from '@/components/layout/update-notice';
+import { DatabaseInUseError, openLocalDb } from '@/db';
+import { logger } from '@/lib/logger';
+import { cn } from '@/lib/utils/cn';
+import { useAppStore } from '@/stores/app-store';
+import { useClientStore } from '@/stores/client-store';
+import { useSettingsStore } from '@/stores/settings-store';
+import { useTreatmentStore } from '@/stores/treatment-store';
+
+type BootState = 'opening' | 'ready' | 'in-use' | 'failed';
+
+/** Opens the diary, then shows the app. Never shows an empty diary if opening failed. */
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const isSidebarOpen = useAppStore((state) => state.isSidebarOpen);
+  const [boot, setBoot] = useState<BootState>('opening');
+
+  useEffect(() => {
+    const start = async () => {
+      try {
+        await openLocalDb();
+        await useSettingsStore.getState().hydrate();
+        await Promise.all([
+          useClientStore.getState().fetchClients(),
+          useTreatmentStore.getState().fetchTreatments(),
+        ]);
+        setBoot('ready');
+        // Ask the browser not to clear the diary when the device is short of space.
+        navigator.storage?.persist?.().catch(() => {});
+      } catch (error) {
+        logger.error('The diary could not be opened', { error });
+        setBoot(error instanceof DatabaseInUseError ? 'in-use' : 'failed');
+      }
+    };
+    start();
+  }, []);
+
+  if (boot === 'opening') {
+    return <Message title="Opening your diary" text="The first time can take a few seconds." />;
+  }
+  if (boot === 'in-use') {
+    return (
+      <Message
+        title="Already open"
+        text="Your diary is open in another tab or window. Close that one, then try again."
+        action="Try again"
+      />
+    );
+  }
+  if (boot === 'failed') {
+    return (
+      <Message
+        title="Your diary didn’t open"
+        text="Nothing has been deleted. Close the app fully and open it again. Don’t clear your browser data."
+        action="Try again"
+      />
+    );
+  }
+
+  return (
+    <div className="flex min-h-dvh">
+      <AppSidebar />
+      <main
+        className={cn(
+          'flex-1 transition-all duration-500 ease-in-out min-w-0',
+          isSidebarOpen ? 'ml-64' : 'ml-0'
+        )}
+      >
+        <InstallNotice />
+        {children}
+      </main>
+      <UpdateNotice />
+    </div>
+  );
+}
+
+function Message({ title, text, action }: { title: string; text: string; action?: string }) {
+  return (
+    <div role="status" className="flex min-h-dvh flex-col items-center justify-center gap-3 p-8 text-center">
+      <h1 className="text-2xl font-black tracking-tight text-neutral-900">{title}</h1>
+      <p className="max-w-sm text-sm text-neutral-600">{text}</p>
+      {action && (
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="mt-3 rounded-2xl bg-neutral-900 px-6 py-3 text-sm font-bold text-white"
+        >
+          {action}
+        </button>
+      )}
+    </div>
+  );
+}

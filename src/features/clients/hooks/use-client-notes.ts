@@ -1,9 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { desc, eq } from 'drizzle-orm';
-import { getDb } from '@/db';
-import { appointments, clientNotes, treatments } from '@/db/schema';
+import { getLocalDb } from '@/db';
 import { logger } from '@/lib/logger';
 import type { ClientNote } from '@/lib/types/note-types';
 
@@ -25,16 +23,10 @@ export function useClientNotes(clientId?: string | null): ClientNotesState {
 
     setIsLoading(true);
     
-    // Use bridge for database operations
-    const bridge = (window as any).dbBridge;
-    if (!bridge) {
-      console.error('Database bridge not available');
-      setIsLoading(false);
-      return;
-    }
+    const db = getLocalDb();
 
     try {
-      const result = await bridge.query(`
+      const result = await db.query(`
         SELECT 
           cn.id,
           cn.client_id,
@@ -71,16 +63,10 @@ export function useClientNotes(clientId?: string | null): ClientNotesState {
     const guardedLoad = async () => {
       setIsLoading(true);
       
-      // Use bridge for database operations
-      const bridge = (window as any).dbBridge;
-      if (!bridge) {
-        console.error('Database bridge not available');
-        setIsLoading(false);
-        return;
-      }
+      const db = getLocalDb();
 
       try {
-        const result = await bridge.query(`
+        const result = await db.query(`
           SELECT 
             cn.id,
             cn.client_id,

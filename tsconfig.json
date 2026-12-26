@@ -45,7 +45,7 @@
     "**/*.mts",
     "next.config.cjs",
     "build/next/types/**/*.ts"
-, "src/electron/main.cjs"  ],
+  ],
   "exclude": [
     "node_modules"
   ]

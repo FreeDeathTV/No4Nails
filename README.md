@@ -1,36 +1,38 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# The Nail Room (No4Nails)
 
-## Getting Started
+An appointment diary for solo nail techs. It runs on an iPad, phone or computer, works offline, and keeps the client list on the device.
 
-First, run the development server:
+**Status:** in development. Don't use it for real clients yet.
+
+## Run it
+
+Needs Node 20 or later.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev          # development, http://localhost:3000
+npm run build        # builds the finished app into out/
+npm run preview      # serves out/ on this computer
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+`out/` is plain files, so any HTTPS web host can serve it.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Test it
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm run typecheck
+npm test             # quick checks
+npm run build && npm run test:app   # drives the real app in Chrome, including offline and restore
+```
 
-## Learn More
+## Install it on an iPad
 
-To learn more about Next.js, take a look at the following resources:
+1. Open the web address in Safari.
+2. Tap Share, then Add to Home Screen.
+3. Open it from the Home Screen once while online. After that it works offline.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Your data
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Everything is stored on the device. There is no server and no account. Use Settings, then Export Data, to save a backup. Backup files are not encrypted yet, so keep them somewhere private.
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Design decisions are in `docs/`. Start with `docs/ADRs/ADR-026-on-device-diary.md`.

@@ -90,6 +90,7 @@ export const SCHEMA_SQL = `
     colour_ids TEXT[],
     is_active BOOLEAN DEFAULT true NOT NULL,
     created_at TIMESTAMPTZ DEFAULT now() NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT now() NOT NULL,
     code TEXT NOT NULL,
     CONSTRAINT treatments_code_unique UNIQUE (code)
   );
@@ -107,7 +108,8 @@ export const SCHEMA_SQL = `
     name TEXT,
     type colour_type DEFAULT 'gel' NOT NULL,
     hex_value TEXT,
-    created_at TIMESTAMPTZ DEFAULT now() NOT NULL
+    created_at TIMESTAMPTZ DEFAULT now() NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT now() NOT NULL
   );
 
   -- start_time is nullable: NULL for untimed personal notes and all-day
@@ -183,79 +185,6 @@ export const SCHEMA_SQL = `
     updated_at TIMESTAMPTZ DEFAULT now() NOT NULL
   );
 
-  -- Sync conflict-resolution singleton (ADR-05).
-  -- local_timestamp / cloud_timestamp: Unix epoch ms.
-  -- Sync engine must fail-fast if |local - cloud| > SYNC_DRIFT_THRESHOLD_MS.
-  -- Exactly one row must exist in this table.
-  CREATE TABLE IF NOT EXISTS sync_state (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    local_timestamp BIGINT,
-    cloud_timestamp BIGINT
-  );
-
-  -- SYNC_LOG (ADR-024: Change Log Based Sync)
-  -- Tracks all local mutations for transaction-safe sync.
-  -- Every insert, update, delete operation is recorded here before being synced to cloud.
-  -- This enables: audit trail, transaction-safe sync, conflict detection, data validation, rollback.
-  CREATE TABLE IF NOT EXISTS sync_log (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    operation TEXT NOT NULL CHECK (operation IN ('insert', 'update', 'delete')),
-    table_name TEXT NOT NULL,
-    record_id UUID NOT NULL,
-    old_values JSONB,
-    new_values JSONB,
-    created_at TIMESTAMPTZ DEFAULT now() NOT NULL,
-    synced_at TIMESTAMPTZ,
-    sync_batch_id UUID,
-    checksum TEXT,
-    CONSTRAINT sync_log_at_least_one_values CHECK (
-      (operation = 'insert' AND old_values IS NULL) OR
-      (operation = 'update' AND old_values IS NOT NULL AND new_values IS NOT NULL) OR
-      (operation = 'delete' AND new_values IS NULL)
-    )
-  );
-
-  -- SYNC_AUDIT (ADR-024: Audit Trail)
-  -- Tracks all sync operations for debugging and rollback.
-  -- Every sync operation (upload, download, conflict, validation error) is logged here.
-  CREATE TABLE IF NOT EXISTS sync_audit (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    operation TEXT NOT NULL CHECK (operation IN ('upload', 'download', 'conflict', 'validation_error')),
-    status TEXT NOT NULL CHECK (status IN ('success', 'failed', 'partial')),
-    records_affected INTEGER,
-    error_message TEXT,
-    started_at TIMESTAMPTZ DEFAULT now() NOT NULL,
-    completed_at TIMESTAMPTZ,
-    duration_ms INTEGER,
-    batch_id UUID
-  );
-
-  -- SYNC_LOG_CLOUD (ADR-024: Cloud Mirror)
-  -- Mirror of sync_log in Supabase for replication tracking.
-  -- This table exists in Supabase and tracks what changes have been uploaded from local.
-  CREATE TABLE IF NOT EXISTS sync_log_cloud (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    operation TEXT NOT NULL CHECK (operation IN ('insert', 'update', 'delete')),
-    table_name TEXT NOT NULL,
-    record_id UUID NOT NULL,
-    old_values JSONB,
-    new_values JSONB,
-    created_at TIMESTAMPTZ DEFAULT now() NOT NULL,
-    checksum TEXT
-  );
-
-  -- Indexes for performance (ADR-024)
-  CREATE INDEX IF NOT EXISTS idx_sync_log_created_at ON sync_log (created_at);
-  CREATE INDEX IF NOT EXISTS idx_sync_log_synced_at ON sync_log (synced_at);
-  CREATE INDEX IF NOT EXISTS idx_sync_log_table_name ON sync_log (table_name);
-  CREATE INDEX IF NOT EXISTS idx_sync_log_record_id ON sync_log (record_id);
-  CREATE INDEX IF NOT EXISTS idx_sync_log_batch_id ON sync_log (sync_batch_id);
-  
-  CREATE INDEX IF NOT EXISTS idx_sync_audit_operation_status ON sync_audit (operation, status);
-  CREATE INDEX IF NOT EXISTS idx_sync_audit_batch_id ON sync_audit (batch_id);
-  CREATE INDEX IF NOT EXISTS idx_sync_audit_started_at ON sync_audit (started_at);
-  
-  CREATE INDEX IF NOT EXISTS idx_sync_log_cloud_created_at ON sync_log_cloud (created_at);
-  CREATE INDEX IF NOT EXISTS idx_sync_log_cloud_table_name ON sync_log_cloud (table_name);
-  CREATE INDEX IF NOT EXISTS idx_sync_log_cloud_record_id ON sync_log_cloud (record_id);
+  CREATE INDEX IF NOT EXISTS idx_appointments_start_time ON appointments (start_time);
+  CREATE INDEX IF NOT EXISTS idx_appointment_treatments_appointment ON appointment_treatments (appointment_id);
 `;

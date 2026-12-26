@@ -159,7 +159,7 @@ const isWorkingDay = (date: Date) => {
 
       if (isAllDay) {
         await createAppointment({
-          client_id: 'personal',
+          client_id: null,
           treatment_ids: [],
           start_time: baseStart ?? initialStart,
           custom_duration_minutes: 0,
@@ -175,7 +175,7 @@ const isWorkingDay = (date: Date) => {
         if (!baseStart) {
           // Untimed personal note: attach to the selected day, non-blocking
           await createAppointment({
-            client_id: 'personal',
+            client_id: null,
             treatment_ids: [],
             start_time: initialStart,
             custom_duration_minutes: 0,
@@ -194,7 +194,7 @@ const isWorkingDay = (date: Date) => {
 
           for (const range of itemsToCreate) {
             await createAppointment({
-              client_id: 'personal',
+              client_id: null,
               treatment_ids: [],
               start_time: range.start,
               custom_duration_minutes: Math.round(

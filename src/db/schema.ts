@@ -104,6 +104,7 @@ export const treatments = pgTable(
     colour_ids: text('colour_ids').array(),
     is_active: boolean('is_active').default(true).notNull(),
     created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 
     /**
      * Stable, canonical treatment identifier (ADR-07 / ADR-08).
@@ -254,6 +255,7 @@ export const colours = pgTable('colours', {
   type: colourTypeEnum('type').default('gel').notNull(),
   hex_value: text('hex_value'),
   created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
 // 5. APPOINTMENT_COLOURS
@@ -284,131 +286,6 @@ export const dbVersion = pgTable('db_version', {
 });
 
 // 8. SYNC_STATE
-/**
- * Sync conflict-resolution contract (ADR-05).
- *
- * local_timestamp and cloud_timestamp are Unix epoch milliseconds (bigint).
- *
- * Conflict resolution rules:
- *  1. Before any sync operation, read both timestamps from this row.
- *  2. If |local_timestamp - cloud_timestamp| > SYNC_DRIFT_THRESHOLD_MS (defined
- *     in src/lib/supabase/sync.ts), the sync engine MUST throw a hard error and
- *     abort — it must NOT attempt a partial upload or download (ADR-05 fail-fast).
- *  3. After a successful full sync, update both timestamps to Date.now().
- *  4. The Supabase client must be non-nullable and fully initialised before any
- *     sync attempt (ADR-05: deterministic, non-nullable client).
- *  5. There is exactly one row in this table (singleton pattern).
- *
- * Enforcement: src/lib/supabase/sync.ts
- */
-export const syncState = pgTable('sync_state', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  /** Unix epoch ms — last successful local write flushed to sync engine. */
-  local_timestamp: bigint('local_timestamp', { mode: 'number' }),
-  /** Unix epoch ms — last successful cloud sync timestamp. */
-  cloud_timestamp: bigint('cloud_timestamp', { mode: 'number' }),
-});
-
-// 9. SYNC_LOG (ADR-024: Change Log Based Sync)
-/**
- * Tracks all local mutations for transaction-safe sync.
- * Authority: ADR-024 (Robust Sync Architecture)
- *
- * Every insert, update, delete operation is recorded here before being synced to cloud.
- * This enables:
- *  - Complete audit trail of all changes
- *  - Transaction-safe sync (all-or-nothing)
- *  - Conflict detection and resolution
- *  - Data validation with checksums
- *  - Rollback capability
- */
-export const syncLog = pgTable('sync_log', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  
-  // What changed
-  operation: text('operation').notNull(), // 'insert' | 'update' | 'delete'
-  table_name: text('table_name').notNull(), // 'appointments', 'clients', etc.
-  record_id: uuid('record_id').notNull(), // The ID of the changed record
-  
-  // The data
-  old_values: jsonb('old_values'), // null for inserts
-  new_values: jsonb('new_values'), // null for deletes
-  
-  // Metadata
-  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-  synced_at: timestamp('synced_at', { withTimezone: true }), // null until synced to cloud
-  sync_batch_id: uuid('sync_batch_id'), // groups multiple mutations
-  checksum: text('checksum'), // SHA-256 of new_values for validation
-  
-  // Indexes for performance
-  // Note: Drizzle doesn't support index definitions in schema, handled in SQL
-}, (table) => ({
-  // Constraint: Ensure data integrity based on operation type
-  dataIntegrityCheck: check(
-    'data_integrity_check',
-    sql`(operation = 'insert' AND old_values IS NULL) OR
-        (operation = 'update' AND old_values IS NOT NULL AND new_values IS NOT NULL) OR
-        (operation = 'delete' AND new_values IS NULL)`
-  ),
-}));
-
-// 10. SYNC_AUDIT (ADR-024: Audit Trail)
-/**
- * Tracks all sync operations for debugging and rollback.
- * Authority: ADR-024 (Robust Sync Architecture)
- *
- * Every sync operation (upload, download, conflict, validation error) is logged here.
- * This enables:
- *  - Understanding what synced and when
- *  - Debugging sync failures
- *  - Rollback if needed
- *  - Performance monitoring
- */
-export const syncAudit = pgTable('sync_audit', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  
-  // Operation
-  operation: text('operation').notNull(), // 'upload' | 'download' | 'conflict' | 'validation_error'
-  status: text('status').notNull(), // 'success' | 'failed' | 'partial'
-  
-  // Details
-  records_affected: integer('records_affected'),
-  error_message: text('error_message'),
-  
-  // Metadata
-  started_at: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
-  completed_at: timestamp('completed_at', { withTimezone: true }),
-  duration_ms: integer('duration_ms'),
-  
-  // For rollback
-  batch_id: uuid('batch_id'),
-  
-  // Indexes for performance (handled in SQL)
-});
-
-// 11. SYNC_LOG_CLOUD (ADR-024: Cloud Mirror)
-/**
- * Mirror of sync_log in Supabase for replication tracking.
- * Authority: ADR-024 (Robust Sync Architecture)
- *
- * This table exists in Supabase and tracks what changes have been uploaded from local.
- * It allows the cloud to understand the state of local changes and enables:
- *  - Conflict detection from cloud side
- *  - Understanding sync progress
- *  - Debugging replication issues
- */
-export const syncLogCloud = pgTable('sync_log_cloud', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  operation: text('operation').notNull(), // 'insert' | 'update' | 'delete'
-  table_name: text('table_name').notNull(), // 'appointments', 'clients', etc.
-  record_id: uuid('record_id').notNull(), // The ID of the changed record
-  old_values: jsonb('old_values'), // null for inserts
-  new_values: jsonb('new_values'), // null for deletes
-  created_at: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-  checksum: text('checksum'), // SHA-256 of new_values for validation
-  
-  // Indexes for performance (handled in SQL)
-});
 
 // ---------------------------------------------------------------------------
 // NOTE: Personal Events (ADR-018 / ADR-022)

@@ -2,12 +2,8 @@
 
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
-import { eq } from 'drizzle-orm';
-import { getDb } from '@/db';
-import { clients, clientNotes } from '@/db/schema';
+import { getLocalDb } from '@/db';
 import { logger } from '@/lib/logger';
-import { triggerPostWriteSync } from '@/features/settings/utils/auto-sync';
-import { recordMutation, generateChecksum } from '@/features/settings/utils/sync-helpers';
 import type { Client, NewClient } from '@/lib/types/client-types';
 
 /**
@@ -42,13 +38,11 @@ export const useClientStore = create<ClientState>()(
     },
 
     fetchClients: async () => {
-      // Use bridge for database operations
-      const bridge = (window as any).dbBridge;
-      if (!bridge) return;
+      const db = getLocalDb();
 
       set((state) => { state.isLoading = true; });
       try {
-        const result = await bridge.query('SELECT * FROM clients ORDER BY name');
+        const result = await db.query('SELECT * FROM clients ORDER BY name');
         set((state) => {
           state.clients = result.rows as Client[];
         });
@@ -60,27 +54,13 @@ export const useClientStore = create<ClientState>()(
     },
 
     addClient: async (data: NewClient) => {
-      // Use bridge for database operations
-      const bridge = (window as any).dbBridge;
-      if (!bridge) throw new Error('Database bridge not available');
+      const db = getLocalDb();
       
       try {
-        console.log('[TNR-DEBUG] Starting addClient with data:', data);
         
         // Record insert mutation
-        console.log('[TNR-DEBUG] Recording mutation...');
-        await recordMutation({
-          operation: 'insert',
-          table: 'clients',
-          recordId: crypto.randomUUID(),
-          oldValues: null,
-          newValues: { ...data, created_at: new Date(), updated_at: new Date() },
-          checksum: await generateChecksum({ ...data, created_at: new Date(), updated_at: new Date() }),
-        });
-        console.log('[TNR-DEBUG] Mutation recorded successfully');
 
         // Insert into clients table
-        console.log('[TNR-DEBUG] Inserting into clients table...');
         
         // Convert dates to ISO strings for SQL
         const dataWithDates = {
@@ -101,12 +81,9 @@ export const useClientStore = create<ClientState>()(
           })
           .join(', ');
 
-        await bridge.exec(`INSERT INTO clients (${columns}) VALUES (${values})`);
-        console.log('[TNR-DEBUG] Client inserted successfully');
+        await db.exec(`INSERT INTO clients (${columns}) VALUES (${values})`);
 
-        triggerPostWriteSync();
         await get().fetchClients();
-        console.log('[TNR-DEBUG] addClient completed successfully');
       } catch (error) {
         console.error('[TNR-ERROR] addClient failed:', error);
         logger.error('Client Store Add Error:', { error });
@@ -116,33 +93,22 @@ export const useClientStore = create<ClientState>()(
 
     // ALIGNMENT: Required for Workflow 1.3 (Cancellation Saga)
     updateClient: async (id: string, data: Partial<Client>) => {
-      // Use bridge for database operations
-      const bridge = (window as any).dbBridge;
-      if (!bridge) throw new Error('Database bridge not available');
+      const db = getLocalDb();
 
       try {
         // Get current data for mutation tracking
-        const currentResult = await bridge.query(`SELECT * FROM clients WHERE id = '${id}' LIMIT 1`);
+        const currentResult = await db.query(`SELECT * FROM clients WHERE id = '${id}' LIMIT 1`);
         const currentData = currentResult.rows[0];
 
         // Record update mutation
-        await recordMutation({
-          operation: 'update',
-          table: 'clients',
-          recordId: id,
-          oldValues: currentData,
-          newValues: { ...data, id, updated_at: new Date() },
-          checksum: await generateChecksum({ ...data, id, updated_at: new Date() }),
-        });
 
         // Build UPDATE statement
         const setClause = Object.entries(data)
           .map(([key, value]) => `${key} = ${typeof value === 'string' ? `'${value}'` : value}`)
           .join(', ');
         
-        await bridge.exec(`UPDATE clients SET ${setClause}, updated_at = '${new Date().toISOString()}' WHERE id = '${id}'`);
+        await db.exec(`UPDATE clients SET ${setClause}, updated_at = '${new Date().toISOString()}' WHERE id = '${id}'`);
 
-        triggerPostWriteSync();
         // Truth 01: Always refresh from DB after mutation
         await get().fetchClients();
         logger.info(`PGlite: Client ${id} updated.`);
@@ -153,13 +119,10 @@ export const useClientStore = create<ClientState>()(
     },
 
     deleteClient: async (id: string) => {
-      // Use bridge for database operations
-      const bridge = (window as any).dbBridge;
-      if (!bridge) throw new Error('Database bridge not available');
+      const db = getLocalDb();
 
       try {
-        await bridge.exec(`DELETE FROM clients WHERE id = '${id}'`);
-        triggerPostWriteSync();
+        await db.exec(`DELETE FROM clients WHERE id = '${id}'`);
         await get().fetchClients();
         logger.info(`PGlite: Client ${id} deleted.`);
       } catch (error) {
@@ -169,42 +132,23 @@ export const useClientStore = create<ClientState>()(
     },
 
     clearClients: async () => {
-      // Use bridge for database operations
-      const bridge = (window as any).dbBridge;
-      if (!bridge) return;
+      const db = getLocalDb();
 
       try {
         // Get all records before deletion for mutation tracking
-        const notesResult = await bridge.query('SELECT * FROM client_notes');
-        const clientsResult = await bridge.query('SELECT * FROM clients');
+        const notesResult = await db.query('SELECT * FROM client_notes');
+        const clientsResult = await db.query('SELECT * FROM clients');
 
         // Record mutations for all deletions
         for (const note of notesResult.rows) {
-          await recordMutation({
-            operation: 'delete',
-            table: 'client_notes',
-            recordId: note.id,
-            oldValues: note,
-            newValues: null,
-            checksum: await generateChecksum(null),
-          });
         }
 
         for (const client of clientsResult.rows) {
-          await recordMutation({
-            operation: 'delete',
-            table: 'clients',
-            recordId: client.id,
-            oldValues: client,
-            newValues: null,
-            checksum: await generateChecksum(null),
-          });
         }
 
         // Perform deletions
-        await bridge.exec('DELETE FROM client_notes');
-        await bridge.exec('DELETE FROM clients');
-        triggerPostWriteSync();
+        await db.exec('DELETE FROM client_notes');
+        await db.exec('DELETE FROM clients');
         set((state) => {
           state.clients = [];
           state.currentClient = null;

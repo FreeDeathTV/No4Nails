@@ -11,8 +11,7 @@ import { useClientStore } from "@/stores/client-store";
 import { useTreatmentStore } from "@/stores/treatment-store";
 import { logger } from "@/lib/logger";
 import { exportData, importData } from "@/features/settings/utils/backup-utils";
-import { uploadToCloud, downloadFromCloud } from "@/features/settings/utils/cloud-sync";
-import { CloudUpload, CloudDownload, RefreshCw } from "lucide-react";
+import { DeviceStatus } from "@/features/settings/components/device-status";
 
 /**
  * Authority: AI-CONTRACT.md, ADR-014
@@ -27,46 +26,7 @@ export default function SettingsPage() {
   const [wipeBookings, setWipeBookings] = useState(true);
   const [wipeClients, setWipeClients] = useState(false);
   const [wipeTreatments, setWipeTreatments] = useState(false);
-  const [syncing, setSyncing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const handleCloudUpload = async () => {
-    const confirmed = window.confirm("Overwrite Cloud data with Local data?");
-    if (!confirmed) return;
-
-    try {
-      setSyncing(true);
-      setGlobalLoading(true);
-      const success = await uploadToCloud();
-      if (!success) {
-        throw new Error("Cloud upload failed. Check console logs for details.");
-      }
-      alert("Upload complete!");
-    } catch (error) {
-      console.error(error);
-      alert("Upload failed: " + (error as Error).message);
-    } finally {
-      setSyncing(false);
-      setGlobalLoading(false);
-    }
-  };
-
-  const handleCloudDownload = async () => {
-    const confirmed = window.confirm("DANGER: Overwrite Local data with Cloud data? This cannot be undone.");
-    if (!confirmed) return;
-
-    try {
-      setSyncing(true);
-      setGlobalLoading(true);
-      await downloadFromCloud();
-      // Page reloads on success
-    } catch (error) {
-      console.error(error);
-      alert("Download failed: " + (error as Error).message);
-      setSyncing(false);
-      setGlobalLoading(false);
-    }
-  };
 
   const handleExport = async () => {
     try {
@@ -164,41 +124,7 @@ export default function SettingsPage() {
             <SettingsForm />
           </section>
 
-          {/* CLOUD SYNC */}
-          <section className="rounded-2xl border border-blue-200 bg-blue-50/30 p-6 shadow-sm space-y-6">
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="font-black uppercase italic tracking-tight text-blue-800">
-                  Cloud Sync (Supabase)
-                </h2>
-                {syncing && <RefreshCw className="h-4 w-4 animate-spin text-blue-600" />}
-              </div>
-              <p className="text-xs text-blue-600 mt-1 font-medium">
-                Sync your data between devices. Upload to push local changes, Download to pull cloud changes.
-              </p>
-            </div>
-
-            <div className="flex gap-4">
-              <Button 
-                onClick={handleCloudUpload} 
-                disabled={syncing}
-                className="bg-blue-600 hover:bg-blue-700 text-white font-bold"
-              >
-                <CloudUpload className="mr-2 h-4 w-4" />
-                Upload to Cloud
-              </Button>
-              
-              <Button 
-                onClick={handleCloudDownload} 
-                disabled={syncing}
-                variant="outline" 
-                className="border-blue-200 text-blue-700 hover:bg-blue-50 font-bold"
-              >
-                <CloudDownload className="mr-2 h-4 w-4" />
-                Download from Cloud
-              </Button>
-            </div>
-          </section>
+          <DeviceStatus />
 
           {/* DATA BACKUP & RESTORE */}
           <section className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm space-y-6">

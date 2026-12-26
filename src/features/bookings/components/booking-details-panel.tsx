@@ -3,14 +3,12 @@
 import React, { useState, useEffect } from 'react';
 import { format, addMinutes } from 'date-fns';
 import { X, Plus } from 'lucide-react';
-import { eq } from 'drizzle-orm';
+import { getLocalDb } from '@/db';
 import { cn } from '@/lib/utils/cn';
 import { Portal } from '@/components/ui/portal';
 import { ColourPicker } from '@/features/colours/components/colour-picker';
 import { useTreatmentStore } from '@/stores/treatment-store';
 import { useBookingMutations } from '@/features/bookings/hooks/use-booking-mutations';
-import { getDb } from '@/db';
-import { appointmentColours } from '@/db/schema';
 import type { BookingWithDetails } from '@/features/bookings/types/booking-types';
 
 interface BookingDetailsPanelProps {
@@ -34,17 +32,11 @@ export function BookingDetailsPanel({ appointment, onClose }: BookingDetailsPane
   }, [appointment.id]);
 
   const fetchAppointmentDetails = async () => {
-    // Use bridge for database operations
-    const bridge = (window as any).dbBridge;
-    if (!bridge) {
-      console.error('Database bridge not available');
-      setIsLoading(false);
-      return;
-    }
+    const db = getLocalDb();
 
     try {
       // Fetch treatments using raw SQL
-      const treatmentsResult = await bridge.query(`
+      const treatmentsResult = await db.query(`
         SELECT at.*, t.name, t.duration_minutes
         FROM appointment_treatments at
         JOIN treatments t ON at.treatment_id = t.id
@@ -53,7 +45,7 @@ export function BookingDetailsPanel({ appointment, onClose }: BookingDetailsPane
       setAppointmentTreatments(treatmentsResult.rows);
 
       // Fetch colours using raw SQL
-      const coloursResult = await bridge.query(`
+      const coloursResult = await db.query(`
         SELECT ac.*, c.name as colour_name, c.type as colour_type
         FROM appointment_colours ac
         JOIN colours c ON ac.colour_id = c.id

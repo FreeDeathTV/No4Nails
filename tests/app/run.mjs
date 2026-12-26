@@ -1,0 +1,192 @@
+// Uses the built app the way a nail tech would, in a real browser.
+// Run: npm run build && npm run test:app
+// BROWSER=webkit uses Safari's engine (needs: npx playwright-core install webkit)
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import * as playwright from 'playwright-core';
+
+const PORT = 4173;
+const BASE = `http://localhost:${PORT}`;
+const engine = process.env.BROWSER ?? 'chromium';
+const work = mkdtempSync(join(tmpdir(), 'no4nails-'));
+const shots = process.env.SHOTS;
+const strangers = new Set();
+const problems = [];
+
+let server;
+const startServer = () =>
+  new Promise((resolve) => {
+    server = spawn(process.execPath, ['scripts/preview.mjs'], { env: { ...process.env, PORT: String(PORT) } });
+    server.stdout.once('data', resolve);
+  });
+const stopServer = () =>
+  new Promise((resolve) => {
+    server.once('exit', resolve);
+    server.kill();
+  });
+
+async function launch() {
+  const context = await playwright[engine].launchPersistentContext(join(work, 'profile'), {
+    ...(engine === 'chromium' ? { channel: 'chrome', args: ['--no-sandbox'] } : {}),
+    viewport: { width: 1180, height: 820 },
+    timezoneId: 'Europe/London',
+    locale: 'en-GB',
+    acceptDownloads: true,
+  });
+  context.on('request', (r) => {
+    if (/^https?:/.test(r.url()) && !r.url().startsWith(BASE)) strangers.add(r.url());
+  });
+  const page = context.pages()[0] ?? (await context.newPage());
+  page.on('pageerror', (e) => problems.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
+  page.on('dialog', (d) => d.accept());
+  return { context, page };
+}
+
+const open = async (page, path) => {
+  await page.goto(BASE + path);
+  await page.locator('aside').waitFor({ timeout: 30_000 });
+};
+const shot = (page, name) => shots && page.screenshot({ path: join(shots, `${engine}-${name}.png`) });
+
+async function addClient(page, name, initials) {
+  await open(page, '/clients/');
+  await page.getByRole('button', { name: /new|add|register/i }).first().click();
+  await page.getByPlaceholder('Jane Smith').fill(name);
+  await page.getByPlaceholder('JS').fill(initials);
+  await page.getByRole('button', { name: 'Register Client' }).click();
+  await page.getByText(name).first().waitFor({ timeout: 5000 });
+}
+
+async function addBooking(page, slot) {
+  await open(page, '/');
+  await page.locator('main button').nth(1).click(); // next week
+  await page.locator('main .h-32.cursor-pointer').nth(slot).click({ position: { x: 20, y: 20 } });
+  await page.locator('form select').first().selectOption({ label: 'Jane Smith' });
+  await page.locator('form input[type=checkbox]').first().check();
+  await page.getByRole('button', { name: 'Confirm Booking' }).click();
+  await page.locator('form').waitFor({ state: 'detached', timeout: 5000 });
+}
+
+const bookingCount = async (page, expected) => {
+  await open(page, '/bookings/');
+  const cards = page.locator('h3', { hasText: 'Jane Smith' });
+  if (expected) await cards.first().waitFor({ timeout: 5000 });
+  else await page.getByText('No bookings found').waitFor({ timeout: 5000 });
+  assert.equal(await cards.count(), expected);
+};
+
+const step = async (name, run) => {
+  try {
+    const note = await run();
+    console.log(`PASS  ${name}${note ? ` (${note})` : ''}`);
+  } catch (error) {
+    console.log(`FAIL  ${name}\n      ${error.message.split('\n').slice(0, 3).join('\n      ')}`);
+    process.exitCode = 1;
+  }
+};
+
+await startServer();
+let { context, page } = await launch();
+const backup = join(work, 'backup.json');
+
+await step('First launch opens the diary with the starter price list', async () => {
+  const started = Date.now();
+  await open(page, '/');
+  await shot(page, 'calendar');
+  const took = Date.now() - started;
+  await open(page, '/treatments/');
+  await page.getByText('Builder on natural nails').first().waitFor({ timeout: 5000 });
+  return `${took} ms`;
+});
+await step('Clients save, including a name with an apostrophe', async () => {
+  await addClient(page, 'Jane Smith', 'JS');
+  await addClient(page, "Sue O'Brien", 'SO');
+});
+await step('A booking saves', async () => {
+  await addBooking(page, 2);
+  await bookingCount(page, 1);
+  await page.getByText('confirmed', { exact: true }).waitFor({ timeout: 3000 });
+  await shot(page, 'bookings');
+});
+await step('A second tab is told the diary is already open', async () => {
+  const second = await context.newPage();
+  await second.goto(BASE);
+  await second.getByText('Already open').waitFor({ timeout: 10_000 });
+  await second.close();
+});
+await step('A backup file downloads', async () => {
+  await open(page, '/settings/');
+  await shot(page, 'settings');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Export Data' }).click(),
+  ]);
+  await download.saveAs(backup);
+  const { data } = JSON.parse(readFileSync(backup, 'utf8'));
+  assert.deepEqual([data.clients.length, data.appointments.length, data.treatments.length], [2, 1, 21]);
+});
+
+await page.evaluate(() => navigator.serviceWorker.ready);
+await context.close();
+await stopServer();
+({ context, page } = await launch());
+
+await step('Web server off, browser restarted: the app opens with everything in it', async () => {
+  const started = Date.now();
+  await open(page, '/');
+  const took = Date.now() - started;
+  await bookingCount(page, 1);
+  await open(page, '/clients/');
+  await page.getByText("Sue O'Brien").first().waitFor({ timeout: 5000 });
+  return `${took} ms`;
+});
+await step('Every page opens with the server off', async () => {
+  for (const link of ['Bookings', 'Clients', 'Treatments', 'Budget', 'Settings', 'Licence', 'Calendar']) {
+    await page.locator('aside').getByRole('link', { name: link }).click();
+    await page.waitForURL(link === 'Calendar' ? `${BASE}/` : (url) => url.pathname !== '/', { timeout: 5000 });
+    await page.waitForTimeout(300);
+  }
+});
+await step('A new client and booking save with the server off', async () => {
+  await addClient(page, 'Offline Olivia', 'OO');
+  await addBooking(page, 5);
+  await bookingCount(page, 2);
+});
+await step('A damaged backup is refused and nothing is lost', async () => {
+  const broken = JSON.parse(readFileSync(backup, 'utf8'));
+  broken.data.appointments[0].booking_status = 'nonsense';
+  const file = join(work, 'broken.json');
+  writeFileSync(file, JSON.stringify(broken));
+  await open(page, '/settings/');
+  await page.locator('input[type=file]').setInputFiles(file);
+  await page.waitForTimeout(1500);
+  problems.length = 0; // the refusal is expected to log an error
+  await bookingCount(page, 2);
+  await open(page, '/clients/');
+  await page.getByText('Offline Olivia').first().waitFor({ timeout: 5000 });
+});
+await context.close();
+
+await startServer();
+await step('A brand new device is fully restored from the backup file', async () => {
+  const fresh = await playwright[engine].launch(engine === 'chromium' ? { channel: 'chrome', args: ['--no-sandbox'] } : {});
+  const device = await fresh.newContext({ viewport: { width: 1180, height: 820 }, timezoneId: 'Europe/London' });
+  const other = await device.newPage();
+  other.on('dialog', (d) => d.accept());
+  await bookingCount(other, 0);
+  await open(other, '/settings/');
+  await Promise.all([other.waitForEvent('load'), other.locator('input[type=file]').setInputFiles(backup)]);
+  await bookingCount(other, 1);
+  await open(other, '/clients/');
+  await other.getByText("Sue O'Brien").first().waitFor({ timeout: 5000 });
+  await fresh.close();
+});
+await step('Nothing was sent to any other website', () => assert.deepEqual([...strangers], []));
+await step('No errors in the browser', () => assert.deepEqual([...new Set(problems)], []));
+
+await stopServer();
+process.exit();

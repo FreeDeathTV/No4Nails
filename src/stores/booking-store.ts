@@ -1,11 +1,8 @@
 'use client';
 
 import { create } from 'zustand';
-import { getDb } from '@/db';
-import { appointments as appointmentsSchema, clients as clientsSchema, treatments as treatmentsSchema, appointmentTreatments as appointmentTreatmentsSchema, appointmentNotes as appointmentNotesSchema } from '@/db/schema';
-import { eq } from 'drizzle-orm';
+import { getLocalDb } from '@/db';
 import { logger } from '@/lib/logger';
-import { recordMutation, generateChecksum } from '@/features/settings/utils/sync-helpers';
 
 import type { BookingWithDetails } from '@/features/bookings/types/booking-types';
 
@@ -28,21 +25,15 @@ export const useBookingStore = create<BookingStore>((set) => ({
   fetchBookings: async () => {
     set({ isLoading: true });
 
-    // Use bridge for database operations
-    const bridge = (window as any).dbBridge;
-    if (!bridge) {
-      console.error('Database bridge not available');
-      set({ isLoading: false });
-      return;
-    }
+    const db = getLocalDb();
 
     try {
       // Fetch appointments with client data
-      const appointmentsResult = await bridge.query(`
+      const appointmentsResult = await db.query(`
         SELECT 
           a.id,
           a.start_time,
-          a.status,
+          a.booking_status AS status,
           a.is_personal,
           a.personal_title,
           a.buffer_duration_minutes,
@@ -62,7 +53,7 @@ export const useBookingStore = create<BookingStore>((set) => ({
       `);
 
       // Fetch all treatments for appointments
-      const treatmentsResult = await bridge.query(`
+      const treatmentsResult = await db.query(`
         SELECT * FROM appointment_treatments
         ORDER BY appointment_id, added_at
       `);
@@ -104,54 +95,28 @@ export const useBookingStore = create<BookingStore>((set) => ({
   },
 
   clearBookings: async () => {
-    // Use bridge for database operations
-    const bridge = (window as any).dbBridge;
-    if (!bridge) return;
+    const db = getLocalDb();
 
     try {
       // Get all records before deletion for mutation tracking
-      const notesResult = await bridge.query('SELECT * FROM appointment_notes');
-      const treatmentsResult = await bridge.query('SELECT * FROM appointment_treatments');
-      const appointmentsResult = await bridge.query('SELECT * FROM appointments');
+      const notesResult = await db.query('SELECT * FROM appointment_notes');
+      const treatmentsResult = await db.query('SELECT * FROM appointment_treatments');
+      const appointmentsResult = await db.query('SELECT * FROM appointments');
 
       // Record mutations for all deletions
       for (const note of notesResult.rows) {
-        await recordMutation({
-          operation: 'delete',
-          table: 'appointment_notes',
-          recordId: note.id,
-          oldValues: note,
-          newValues: null,
-          checksum: await generateChecksum(null),
-        });
       }
 
       for (const treatment of treatmentsResult.rows) {
-        await recordMutation({
-          operation: 'delete',
-          table: 'appointment_treatments',
-          recordId: treatment.id,
-          oldValues: treatment,
-          newValues: null,
-          checksum: await generateChecksum(null),
-        });
       }
 
       for (const appointment of appointmentsResult.rows) {
-        await recordMutation({
-          operation: 'delete',
-          table: 'appointments',
-          recordId: appointment.id,
-          oldValues: appointment,
-          newValues: null,
-          checksum: await generateChecksum(null),
-        });
       }
 
       // Perform deletions
-      await bridge.exec('DELETE FROM appointment_notes');
-      await bridge.exec('DELETE FROM appointment_treatments');
-      await bridge.exec('DELETE FROM appointments');
+      await db.exec('DELETE FROM appointment_notes');
+      await db.exec('DELETE FROM appointment_treatments');
+      await db.exec('DELETE FROM appointments');
 
       set({ bookings: [] });
       logger.info("PGlite: All bookings deleted.");

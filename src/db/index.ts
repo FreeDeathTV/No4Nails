@@ -1,41 +1,96 @@
-import { type PgliteDatabase, drizzle } from 'drizzle-orm/pglite';
-import * as schema from './schema';
+import type { PGlite } from '@electric-sql/pglite';
+import { SCHEMA_SQL } from './schema-sql';
 
 /**
- * DB INITIALIZER
- * Location: src/db/index.ts
- * Authority: ADR 014 (PGlite Persistence)
- * Uses file-backed database via Electron's dbBridge for persistent storage
- * * ALIGNMENT: 
- * - ADR 012: Ensures service_duration_minutes is persisted for drift prevention.
- * - Step 3: Enforces snake_case naming and metadata timestamps.
+ * ON-DEVICE DATABASE (ADR-026)
+ * The diary is a Postgres database (PGlite) kept in this browser's IndexedDB.
+ * Nothing in this file talks to a server.
  */
 
-export async function getDb() {
-  if (typeof window === 'undefined') return null;
+const DATA_DIR = 'idb://no4nails';
+const LOCK_NAME = 'no4nails-db';
+const LOCK_WAIT_MS = 4000;
 
-  console.log('[TNR-DEBUG] getDb: Using Electron dbBridge backend');
-
-  const bridge = (window as any).dbBridge;
-  if (!bridge) {
-    console.error('[TNR-ERROR] dbBridge is not available on window');
-    return null;
+/** The diary is already open in another tab or window. Two writers would damage it. */
+export class DatabaseInUseError extends Error {
+  constructor() {
+    super('The diary is already open in another tab or window.');
+    this.name = 'DatabaseInUseError';
   }
+}
 
-  // Run schema + migration once per app start
-  const { SCHEMA_SQL } = await import('./schema-sql');
-  const { MIGRATION_SQL } = await import('./local-migration');
+export interface LocalDb {
+  query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }>;
+  exec: (sql: string) => Promise<void>;
+  /** Runs everything in `work`, or nothing at all if any step fails. */
+  transaction: (
+    work: (tx: { query: LocalDb['query']; exec: LocalDb['exec'] }) => Promise<void>
+  ) => Promise<void>;
+}
 
-  await bridge.exec(SCHEMA_SQL);
-  await bridge.exec(MIGRATION_SQL);
+let opening: Promise<PGlite> | null = null;
+
+/** Holds an exclusive lock until the page closes. */
+async function claimDatabase(): Promise<void> {
+  if (!navigator.locks) return;
+
+  await new Promise<void>((resolve, reject) => {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), LOCK_WAIT_MS);
+
+    navigator.locks
+      .request(LOCK_NAME, { signal: abort.signal }, () => {
+        clearTimeout(timer);
+        resolve();
+        return new Promise<never>(() => {});
+      })
+      .catch((error) => {
+        reject(abort.signal.aborted ? new DatabaseInUseError() : error);
+      });
+  });
+}
+
+async function openDatabase(): Promise<PGlite> {
+  await claimDatabase();
+  const { PGlite } = await import('@electric-sql/pglite');
+  const db = new PGlite(DATA_DIR);
+  await db.waitReady;
+
+  // Every statement is "create if missing", so existing data is never touched.
+  await db.exec(SCHEMA_SQL);
 
   const { seedTreatments } = await import('@/lib/constants/seed-treatments');
-  await seedTreatments({
-    exec: bridge.exec,
-    query: bridge.query,
-  } as any);
+  await seedTreatments(db);
+  return db;
+}
 
-  // If you want Drizzle, you'll need to wrap bridge in a PGlite-like adapter.
-  // For now, you can keep using your existing drizzle(client, { schema }) once you adapt it.
-  return null;
+/** Opens the diary once per page. Rejects if it cannot be opened. */
+export function openLocalDb(): Promise<PGlite> {
+  opening ??= openDatabase();
+  return opening;
+}
+
+const localDb: LocalDb = {
+  query: async (sql, params) => (await openLocalDb()).query(sql, params as any[]),
+  exec: async (sql) => {
+    await (await openLocalDb()).exec(sql);
+  },
+  transaction: async (work) => {
+    const db = await openLocalDb();
+    await db.transaction(async (tx) => {
+      await work({
+        query: (sql, params) => tx.query(sql, params as any[]),
+        exec: async (sql) => {
+          await tx.exec(sql);
+        },
+      });
+    });
+    // PGlite 0.2 saves to storage after single statements but not after a transaction.
+    // Without this, closing or reloading straight afterwards loses the whole transaction.
+    await db.syncToFs();
+  },
+};
+
+export function getLocalDb(): LocalDb {
+  return localDb;
 }

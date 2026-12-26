@@ -1,44 +1,17 @@
-import { createRequire } from 'module';
-
-const require = createRequire(import.meta.url);
-
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  output: 'standalone',
-
-  async headers() {
-    return [
-      {
-        source: '/(.*)',
-        headers: [
-          { key: 'Cross-Origin-Embedder-Policy', value: 'require-corp' },
-          { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
-        ],
-      },
-    ];
-  },
+  // Plain files, no server: the app can be hosted anywhere and runs on the device.
+  output: 'export',
+  trailingSlash: true,
+  images: { unoptimized: true },
 
   webpack: (config, { isServer }) => {
     if (!isServer) {
-      config.resolve.fallback = {
-        ...config.resolve.fallback,
-        fs: false,
-        path: false,
-        crypto: false,
-        os: false,
-      };
-
-      const pglitePath = require.resolve('@electric-sql/pglite');
-      const pgliteEsmPath = pglitePath.replace(/\.cjs$/, '.js');
-
-      config.resolve.alias = {
-        ...config.resolve.alias,
-        '@electric-sql/pglite': pgliteEsmPath,
-      };
+      // PGlite only uses these when it runs under Node.
+      config.resolve.fallback = { ...config.resolve.fallback, fs: false, path: false, crypto: false, os: false };
     }
     return config;
   },
 };
 
 export default nextConfig;
-

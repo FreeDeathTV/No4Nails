@@ -1,9 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { desc, eq } from 'drizzle-orm';
-import { getDb } from '@/db';
-import { appointmentNotes } from '@/db/schema';
+import { getLocalDb } from '@/db';
 import { logger } from '@/lib/logger';
 import type { AppointmentNote } from '@/lib/types/note-types';
 
@@ -25,16 +23,10 @@ export function useAppointmentNotes(appointmentId?: string | null): AppointmentN
 
     setIsLoading(true);
     
-    // Use bridge for database operations
-    const bridge = (window as any).dbBridge;
-    if (!bridge) {
-      console.error('Database bridge not available');
-      setIsLoading(false);
-      return;
-    }
+    const db = getLocalDb();
 
     try {
-      const result = await bridge.query(`
+      const result = await db.query(`
         SELECT * FROM appointment_notes 
         WHERE appointment_id = '${appointmentId}'
         ORDER BY created_at DESC
@@ -59,16 +51,10 @@ export function useAppointmentNotes(appointmentId?: string | null): AppointmentN
     const guardedLoad = async () => {
       setIsLoading(true);
       
-      // Use bridge for database operations
-      const bridge = (window as any).dbBridge;
-      if (!bridge) {
-        console.error('Database bridge not available');
-        setIsLoading(false);
-        return;
-      }
+      const db = getLocalDb();
 
       try {
-        const result = await bridge.query(`
+        const result = await db.query(`
           SELECT * FROM appointment_notes 
           WHERE appointment_id = '${appointmentId}'
           ORDER BY created_at DESC

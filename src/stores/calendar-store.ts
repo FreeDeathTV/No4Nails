@@ -2,16 +2,14 @@
 
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
-import { getDb } from '@/db';
-import { appointments as appointmentsSchema, clients as clientsSchema, treatments as treatmentsSchema, appointmentTreatments as appointmentTreatmentsSchema } from '@/db/schema';
-import { eq } from 'drizzle-orm';
+import { getLocalDb } from '@/db';
 import type { BookingWithDetails } from '@/features/bookings/types/booking-types';
 
 /**
  * CALENDAR STORE
  * Authority: AI-TRUTH-TABLE.md (Truth 01: DB as historical source)
  * Logic: Synchronizes local state with PGlite IndexedDB persistence.
- * Fix: Forced casting to 'unknown' before 'Appointment[]' to bridge schema discrepancies
+ * Fix: Forced casting to 'unknown' before 'Appointment[]' to db schema discrepancies
  * while we finish the migration.
  */
 interface CalendarState {
@@ -39,20 +37,15 @@ export const useCalendarStore = create<CalendarState>()(
     fetchAppointments: async () => {
       set({ isLoading: true });
 
-      // Use bridge for database operations
-      const bridge = (window as any).dbBridge;
-      if (!bridge) {
-        console.error('Database bridge not available');
-        set({ isLoading: false });
-        return;
-      }
+      const db = getLocalDb();
 
       try {
         // Fetch appointments with client and treatment data
-        const appointmentsResult = await bridge.query(`
+        const appointmentsResult = await db.query(`
           SELECT 
             a.id,
             a.start_time,
+            a.booking_status AS status,
             a.is_personal,
             a.is_all_day,
             a.personal_title,
@@ -79,7 +72,7 @@ export const useCalendarStore = create<CalendarState>()(
         `);
 
         // Fetch all appointment treatments for duration calculation
-        const treatmentsResult = await bridge.query(`
+        const treatmentsResult = await db.query(`
           SELECT * FROM appointment_treatments
           ORDER BY appointment_id, added_at
         `);
@@ -110,7 +103,7 @@ export const useCalendarStore = create<CalendarState>()(
         });
         
         set((state) => {
-          // Fix: Using unknown as a bridge because the linter is detecting 
+          // Fix: Using unknown as a db because the linter is detecting 
           // a mismatch in the required properties of 'Appointment'.
           state.appointments = bookingsWithDetails as unknown as BookingWithDetails[];
           state.isLoading = false;
