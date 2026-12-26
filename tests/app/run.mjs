@@ -337,6 +337,8 @@ await step('View in calendar opens the right week with the booking on screen (iP
     const link = (label) => page.getByRole('link', { name: label }).locator('visible=true').first();
     await link('Bookings').click();
     await page.locator('h3', { hasText: 'Jane Smith' }).click();
+    const date = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(start);
+    await page.getByText(date.replace(',', ''), { exact: true }).waitFor();
     await shot(page, `view-button-${name}`);
     await page.getByRole('button', { name: 'View in calendar' }).click();
     const block = page.locator(`[data-booking-id="${moved.data.appointments[0].id}"]`).first();

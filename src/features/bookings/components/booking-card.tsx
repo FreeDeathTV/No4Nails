@@ -254,6 +254,14 @@ export function BookingCard({ appointment, onClose, onViewInCalendar }: BookingC
         {/* Content Body */}
         <div className="p-8 phone:p-5 space-y-6">
           <div className="grid grid-cols-2 gap-4">
+            <div className="col-span-2 p-4 bg-neutral-50 rounded-2xl border border-neutral-100">
+              <p className="text-[10px] font-black uppercase text-neutral-400 tracking-widest mb-1 flex items-center gap-1">
+                <Calendar size={12} /> Date
+              </p>
+              <p className="text-lg font-bold text-neutral-900">
+                {appointment.start_time ? format(new Date(appointment.start_time as Date), 'EEEE d MMMM yyyy') : 'TBC'}
+              </p>
+            </div>
             <div className="p-4 bg-neutral-50 rounded-2xl border border-neutral-100">
               <p className="text-[10px] font-black uppercase text-neutral-400 tracking-widest mb-1 flex items-center gap-1">
                 <Clock size={12} /> Time
