@@ -157,6 +157,15 @@ await step('Every page opens with the server off', async () => {
     await page.waitForTimeout(300);
   }
 });
+await step('With the server off, the menu moves between pages without reloading the app', async () => {
+  await open(page, '/');
+  await page.evaluate(() => (window.stillHere = true));
+  for (const [name, text] of [['Bookings', 'Bookings'], ['Treatments', 'Add New Service'], ['Budget', 'Taken this month'], ['Calendar', 'Today']]) {
+    await page.locator('aside').getByRole('link', { name }).click();
+    await page.locator('main').getByText(text, { exact: false }).first().waitFor({ timeout: 5000 });
+  }
+  assert.equal(await page.evaluate(() => window.stillHere), true, 'the app should not have reloaded');
+});
 await step('A new client and booking save with the server off', async () => {
   await addClient(page, 'Offline Olivia', 'OO');
   await addBooking(page, 5);

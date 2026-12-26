@@ -23,12 +23,13 @@ self.addEventListener('message', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  const isHead = request.method === 'HEAD'; // the app checks a page exists before opening it
+  if (!(isHead || request.method === 'GET') || new URL(request.url).origin !== self.location.origin) return;
 
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {
-      const saved = await cache.match(request, { ignoreSearch: true });
-      if (saved) return saved;
+      const saved = await cache.match(request, { ignoreSearch: true, ignoreMethod: true });
+      if (saved) return isHead ? new Response(null, { status: saved.status, headers: saved.headers }) : saved;
       try {
         return await fetch(request);
       } catch (error) {

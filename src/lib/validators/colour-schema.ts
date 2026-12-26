@@ -10,8 +10,7 @@ export const colourSchema = z.object({
   id: z.string().uuid().optional(),
   name: z.string().min(1, "Colour name is required"),
   type: z.enum(['builder', 'gel'], {
-    required_error: "Please select a colour type",
-    invalid_type_error: "Type must be either builder or gel"
+    error: "Please select a colour type",
   }),
   hex_value: z.string().optional().nullable(),
 });

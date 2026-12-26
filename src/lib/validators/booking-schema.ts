@@ -15,8 +15,7 @@ export const bookingSchema = z.object({
   startTime: z.preprocess((arg) => {
     if (typeof arg === "string" || arg instanceof Date) return new Date(arg);
   }, z.date({
-    required_error: "Appointment time is required",
-    invalid_type_error: "Please enter a valid date/time",
+    error: "Appointment time is required",
   })),
 
   // Smart Buffer Logic (ADR-012)
